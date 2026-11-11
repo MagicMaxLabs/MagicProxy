@@ -3,6 +3,8 @@
 // Supports: vless://, vmess://, trojan://, ss://, hysteria2:// (and hy2://),
 // tuic://, socks://, http://. A subscription is base64 text with one link per line.
 
+import { normalizeHost } from './schema.js';
+
 function b64decode(s) {
   // URL-safe + padding tolerant.
   let str = s.replace(/-/g, "+").replace(/_/g, "/");
@@ -35,8 +37,8 @@ function pickTransport(params) {
   return t;
 }
 
-function pickTLS(params, defaultSni) {
-  const security = (params.get("security") || "").toLowerCase();
+function pickTLS(params, defaultSni, defaultSecurity = '') {
+  const security = (params.get("security") || defaultSecurity).toLowerCase();
   if (security !== "tls" && security !== "reality" && security !== "xtls") {
     return { enabled: false };
   }
@@ -118,7 +120,7 @@ function parseTrojan(url) {
     server: u.hostname,
     port: Number(u.port) || 443,
     password: decodeURIComponent(u.username),
-    tls: { ...pickTLS(p, u.hostname), enabled: true },
+    tls: { ...pickTLS(p, u.hostname, 'tls'), enabled: true },
     transport: pickTransport(p),
   };
 }
@@ -238,6 +240,7 @@ function parseProxyUri(url, type) {
   const isHttps = url.startsWith("https://");
   return {
     type,
+    ...(type === 'socks' ? {socksVersion: u.protocol === 'socks4:' ? '4' : u.protocol === 'socks4a:' ? '4a' : '5'} : {}),
     name: decodeURIComponent(u.hash.slice(1)) || u.hostname,
     server: u.hostname,
     port: Number(u.port) || (type === "http" ? (isHttps ? 443 : 8080) : 1080),
@@ -331,7 +334,7 @@ export function looksLikeSubscriptionUrl(text) {
 }
 
 /** Parse a single share link into a normalized profile (without id). */
-export function parseLink(raw) {
+function parseRawLink(raw) {
   const url = raw.trim();
   if (url.startsWith("vless://")) return parseVless(url);
   if (url.startsWith("vmess://")) return parseVmess(url);
@@ -343,11 +346,18 @@ export function parseLink(raw) {
   if (url.startsWith("tuic://")) return parseTuic(url);
   if (url.startsWith("anytls://")) return parseAnytls(url);
   if (url.startsWith("ssh://")) return parseSsh(url);
-  if (url.startsWith("socks5://") || url.startsWith("socks4://") || url.startsWith("socks://"))
+  if (url.startsWith("socks5://") || url.startsWith("socks4://") || url.startsWith("socks4a://") || url.startsWith("socks://"))
     return parseProxyUri(url, "socks");
   if (url.startsWith("http://") || url.startsWith("https://"))
     return parseProxyUri(url, "http");
   throw new Error(`unsupported link scheme: ${url.slice(0, 12)}…`);
+}
+
+export function parseLink(raw) {
+  const profile = parseRawLink(raw);
+  profile.server = normalizeHost(profile.server);
+  if (profile.tls?.serverName) profile.tls.serverName = normalizeHost(profile.tls.serverName);
+  return profile;
 }
 
 /**

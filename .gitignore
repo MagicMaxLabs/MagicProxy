@@ -1,4 +1,9 @@
 # Binaries — shipped via GitHub Releases, never committed
+/app/bin/
+/dev/builds/
+/dev/workspace/
+/builds/
+/workspace/
 vendor-bin/*.exe
 vendor-bin/sing-box*
 vendor-bin/com.magicproxy.host.json
@@ -10,16 +15,20 @@ dist/
 MagicProxy-extension-store.zip
 MagicProxy-windows-amd64.zip
 SHA256SUMS.txt
-native-host/bin/
+app/src/bin/
 
 # Private signing key — NEVER commit.
 # NOTE: since the Chrome Web Store issued the item's key, extension/manifest.json's
 # "key" field is the store's PUBLIC key and is committed on purpose. The keys/
-# directory only holds the now-superseded self-generated pair.
+# private pair is now under dev/workspace/private/keys; the old path stays ignored.
 keys/
 
 # Node
 node_modules/
+
+# Python bytecode
+__pycache__/
+*.pyc
 
 # OS / editor
 .DS_Store

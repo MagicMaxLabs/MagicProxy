@@ -3,12 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="../common/palette.css" />
+    <link rel="stylesheet" href="../common/appearance.css" />
+    <link rel="stylesheet" href="../common/pages.css" />
     <link rel="stylesheet" href="onboarding.css" />
+    <script type="module" src="../common/appearance.js"></script>
     <title>MagicProxy — установка</title>
   </head>
   <body>
     <div class="card">
-      <h1>🪄 MagicProxy</h1>
+      <header class="page-header"><h1 class="product-heading"><img class="brand-wordmark brand-dark" src="../../assets/brand/magicproxy-dark.svg" alt="MagicProxy" width="160" height="41" /><img class="brand-wordmark brand-light" src="../../assets/brand/magicproxy-light.svg" alt="MagicProxy" width="160" height="41" /></h1><div class="theme-control"><label for="themeSelect" data-i18n="themeLabel">Тема</label><select id="themeSelect"><option value="system" data-i18n="themeSystem">Системная</option><option value="light" data-i18n="themeLight">Светлая</option><option value="dark" data-i18n="themeDark">Тёмная</option></select></div></header>
 
       <!-- 1. Проверка -->
       <div id="checking" class="state">
@@ -110,6 +114,7 @@
       </div>
 
       <p id="statusLine" class="hint centered"></p>
+<footer class="page-footer"><div class="brand-attribution"><span>by</span><img class="brand-dark" src="../../assets/brand/magicmax-dark.svg" alt="MagicMax" width="80" height="24" /><img class="brand-light" src="../../assets/brand/magicmax-light.svg" alt="MagicMax" width="80" height="24" /></div></footer>
     </div>
 
     <script type="module" src="onboarding.js"></script>

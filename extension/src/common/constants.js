@@ -40,6 +40,7 @@ export const SECURITY_URL =
 export const STORAGE_KEYS = {
   PROFILES: "profiles",
   ACTIVE_PROFILE_ID: "activeProfileId",
+  AUTO_CONNECTION_CHECK: "autoConnectionCheck",
   ROUTING: "routing",
   SETTINGS: "settings",
   // coreProfileId нужен согласованию, а не интерфейсу: по нему видно, что живое

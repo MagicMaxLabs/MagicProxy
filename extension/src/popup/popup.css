@@ -1,408 +1,259 @@
-@charset "UTF-8";
-
-/* Токены выведены на оси светлоты OKLCH и проверены расчётом контраста, а не на
-   глаз. Правило палитры: холодное — штатная работа, тёплое — требует внимания.
-   Нейтрали держат тон 205° при малой насыщенности: почти серые, но не стандартная
-   сине-фиолетовая «тёмная админка».
-
-   Блок :root намеренно одинаков в popup.css, options.css и onboarding.css — это
-   один словарь на три поверхности. Поэтому здесь объявлены и те токены, которые
-   попапу не нужны (--warn, --panel): расхождение подмножеств обошлось бы дороже,
-   чем пара неиспользованных строк. Менять — во всех трёх файлах сразу. */
-:root {
-  color-scheme: dark;
-
-  /* Поверхности */
-  --ink: #0a1213; /* самая глубокая: логи, поле ввода */
-  --bg: #10191a;
-  --panel: #1b2627;
-  --off: #3a4648; /* заливка неактивного состояния */
-
-  /* Линии. --line — структура (разделители), --edge — контур органа управления:
-     WCAG 1.4.11 требует для него 3:1, и старый --border давал 1.34:1. */
-  --line: #344041;
-  --edge: #637274;
-
-  /* Текст */
-  --text: #e2e9ea;
-  --muted: #96a3a4;
-
-  /* Состояния */
-  --on: #54dd7c;
-  --warn: #f7bc50;
-  --err: #f97770;
-
-  /* Действие. Раньше --accent отвечал ещё за ссылки и за состояние — теперь
-     только за первичную кнопку. Ссылки опознаются подчёркиванием, состояния —
-     своими цветами, фокус — своим. */
-  --accent: #0073a1;
-  --accent-hover: #007db0;
-  --focus: #59e4f3;
-
-  /* Ритм: шаг 4 px, пять ступеней с разными задачами. */
-  --s1: 4px;
-  --s2: 6px;
-  --s3: 10px;
-  --s4: 14px;
-
-  /* Радиус закреплён за ролью, а не за размером. Пилюль 999px больше нет. */
-  --r-tag: 4px;
-  --r-control: 6px;
-  --r-panel: 10px;
-
-  /* Интерфейс русский. system-ui на Windows — Segoe UI: кириллица полная, все
-     нужные начертания есть. Noto Sans — запасной вариант для Linux-сборок
-     Chromium, где system-ui может отдать шрифт без кириллицы. */
-  --font-ui: system-ui, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Arial,
-    sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "Segoe UI Mono",
-    "DejaVu Sans Mono", monospace;
-
-  accent-color: var(--accent);
-}
-
-* {
-  box-sizing: border-box;
-}
-
 body {
   width: 300px;
   margin: 0;
-  font: 13px/1.45 var(--font-ui);
-  background: var(--bg);
-  color: var(--text);
-  /* Кириллица в Segoe UI при 13px выигрывает от чуть большего интерлиньяжа, чем
-     латиница: у неё выше x-height и почти нет выносных элементов. */
+  border: 1px solid var(--magic-windowBorder);
+  background: var(--magic-background);
+  color: var(--magic-text);
+  font: 400 13px/1.5 var(--font-ui);
+  overflow-wrap: anywhere;
 }
-
-/* Одна видимая обводка фокуса на все элементы. Проверено: 11.75:1 на --bg,
-   3.48:1 поверх заливки --accent. */
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-/* --- Шапка --------------------------------------------------------------- */
 
 header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-  padding: var(--s3) var(--s4);
-  border-bottom: 1px solid var(--line);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 14px;
+  background:var(--magic-chrome);
+  border-bottom:1px solid var(--magic-chromeDivider);
 }
 
-.logo {
-  font-weight: 600;
-  letter-spacing: 0.005em;
+header > div {
+  flex:none;
 }
 
-/* --- Метка фонового компонента ------------------------------------------- */
-
-/* Была пилюля «белым по заливке» — три провала контраста из трёх. Схема
-   перевёрнута: подложка это цвет состояния на 12–16%, текст — сам цвет.
-   Тот же приём уже применялся в onboarding.css у .badge, так что это
-   переиспользование своего примитива, а не новая сущность. */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: 3px 7px 3px 6px;
-  border-radius: var(--r-tag);
-  background: #202a2b;
-  color: var(--muted);
-  font: 11px/1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  cursor: default;
+.host-status {
+  max-width:82px;
+  padding:0;
+  background:none;
+  border:0;
+  font-size:11px;
+  line-height:1.4;
+  text-align:right;
+  color:var(--magic-muted);
 }
 
-/* Маркер рисуется CSS, а не глифом: состояние различается формой (кольцо /
-   диск / треугольник), а не только цветом, и не зависит от покрытия шрифта. */
-.pill::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
+.host-status[data-ready="false"] {
+  color:var(--magic-error);
+  text-decoration:underline;
+  text-underline-offset:3px;
 }
-
-.pill--ok {
-  background: #1b382a;
-  color: var(--on);
-}
-.pill--ok::before {
-  border: none;
-  background: currentColor;
-}
-
-.pill--err {
-  background: #352828;
-  color: var(--err);
-  cursor: pointer;
-}
-.pill--err::before {
-  border: none;
-  border-radius: 0;
-  background: currentColor;
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-
-.pill--muted {
-  background: #202a2b;
-  color: var(--muted);
-}
-
-/* --- Содержимое ---------------------------------------------------------- */
 
 main {
-  padding: var(--s4);
+  padding:13px 14px 10px;
 }
 
-/* Подпись стоит над полем, а не слева: прежние 54px подписи съедали пятую часть
-   300-пиксельного попапа, и длинные имена профилей обрезались. */
-.row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  margin: 0 0 var(--s4);
+.scope {
+  text-align:center;
+  color:var(--magic-muted);
+  font-size:12px;
+  margin:0 0 8px;
 }
 
-.row label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--muted);
+.power-wrap {
+  width:170px;
+  height:148px;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  margin:0 auto;
 }
-
-select {
-  width: 100%;
-  background: var(--ink);
-  color: var(--text);
-  border: 1px solid var(--edge);
-  border-radius: var(--r-control);
-  padding: 7px 8px;
-  font: inherit;
-  transition: border-color 0.12s ease;
-}
-select:hover {
-  border-color: var(--text);
-}
-
-/* --- Баннер восстановления ----------------------------------------------- */
-
-.banner {
-  display: block;
-  width: 100%;
-  margin: 0 0 var(--s4);
-  padding: var(--s3);
-  /* 62% — минимум, при котором граница даёт 3:1 к фону: это кнопка, её контур
-     обязан быть различим. */
-  border: 1px solid rgba(249, 119, 112, 0.62);
-  border-radius: var(--r-control);
-  background: rgba(249, 119, 112, 0.14);
-  color: var(--err);
-  font: inherit;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.12s ease;
-}
-.banner:hover {
-  background: rgba(249, 119, 112, 0.22);
-}
-
-/* --- Переключатель ------------------------------------------------------- */
 
 .toggle {
-  width: 100%;
-  padding: 11px;
-  font: 600 14px/1.2 var(--font-ui);
-  border: 1px solid transparent;
-  border-radius: var(--r-control);
-  cursor: pointer;
-  color: #fff;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  --arc:var(--magic-offArc);
+  position:relative;
+  display:grid;
+  place-items:center;
+  flex:none;
+  width:120px;
+  height:120px;
+  padding:0;
+  border:1px solid var(--magic-offArc);
+  border-radius:50%;
+  background:var(--magic-offFill);
+  color:var(--magic-offIcon);
 }
 
-/* Два состояния различаются не только цветом, но и типом кнопки: залитая
-   первичная — «включить», обведённая нейтральная — «выключить». Заливка --off
-   даёт к фону только 1.83:1, поэтому границу элемента несёт контур (3.56:1). */
-/* :not(:disabled) обязателен. В Chromium :hover срабатывает и на выключенной
-   кнопке, а .toggle--off:hover и .toggle:disabled имеют равную специфичность —
-   исход решал бы порядок правил в файле. Тогда наведение на недоступную кнопку
-   давало бы приглушённый текст на активной заливке: 1.77:1. */
-.toggle--off {
-  background: var(--accent);
-}
-.toggle--off:not(:disabled):hover {
-  background: var(--accent-hover);
+.toggle::before {
+  content:"";
+  position:absolute;
+  inset:-8px;
+  border-radius:50%;
+  background:conic-gradient(from 30deg,var(--arc) 0deg 300deg,transparent 300deg 360deg);
+  mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 3px));
+  pointer-events:none;
 }
 
 .toggle--on {
-  background: var(--off);
-  border-color: var(--edge);
-  color: var(--text);
-}
-.toggle--on:not(:disabled):hover {
-  background: #465254;
+  --arc:var(--magic-onArc);
+  background:var(--magic-onFill);
+  border-color:var(--magic-onFill);
+  color:var(--magic-onIcon);
 }
 
-/* opacity: 0.5 гасила контраст вместе с цветом. Недоступная кнопка вместо этого
-   уходит в фон страницы — так она не спорит с рабочей «Выключить», у которой
-   такая же нейтральная роль, но приподнятая заливка. Текст остаётся читаемым:
-   6.86:1. */
 .toggle:disabled {
-  background: var(--bg);
-  border-color: var(--line);
-  color: var(--muted);
-  cursor: default;
+  --arc:var(--magic-border);
+  background:var(--magic-background);
+  border-color:var(--magic-border);
+  color:var(--magic-muted);
 }
 
-/* --- Строка состояния ---------------------------------------------------- */
+.toggle:disabled::before {
+  opacity:.35;
+}
 
-/* flex-start, а не center: текст ошибки занимает две строки, и по центру маркер
-   уезжал в межстрочный промежуток. margin-top выравнивает его по первой строке. */
+.toggle:focus-visible {
+  outline-offset:10px;
+}
+
+.action-label {
+  text-align:center;
+  font-size:14px;
+  font-weight:500;
+  margin:4px 0 0;
+}
+
+.connection-state {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  text-align:center;
+  font-size:12px;
+  min-height:18px;
+  color:var(--magic-muted);
+  margin:8px 0 17px;
+}
+
+.state-dot {
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  border:1.5px solid currentColor;
+  flex:none;
+}
+
+.is-on .connection-state {
+  color:var(--magic-onState);
+}
+
+.is-on .state-dot {
+  background:currentColor;
+  border:0;
+}
+
+.is-error .connection-state {
+  color:var(--magic-error);
+}
+
+.is-error .state-dot {
+  border:0;
+  border-radius:0;
+  background:currentColor;
+  clip-path:polygon(50% 0,100% 100%,0 100%);
+}
+
+/* Errors keep their semantic colour even when enabling is unavailable. */
+.is-error .toggle {
+  --arc:var(--magic-error);
+  background:var(--magic-offFill);
+  border-color:var(--magic-error);
+  color:var(--magic-error);
+}
+
+main > label {
+  display:block;
+  font-size:12px;
+  font-weight:500;
+  margin-bottom:6px;
+}
+
+#profileSelect {
+  width:100%;
+  min-width:0;
+  padding:9px 8px;
+  background:var(--magic-surface);
+  border:1px solid var(--magic-border);
+  border-radius:5px;
+  color:var(--magic-text);
+  text-overflow:ellipsis;
+}
+
 .status {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s2);
-  margin-top: var(--s3);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+  background:var(--magic-note);
+  color:var(--magic-muted);
+  border:1px solid var(--magic-noteBorder);
+  border-radius:5px;
+  padding:9px 10px;
+  margin-top:10px;
+  font-size:12px;
+  line-height:1.5;
+  min-height:56px;
+  text-align:center;
 }
 
-/* Тот же словарь форм, что у метки компонента: кольцо — покой, диск — работа,
-   треугольник — отказ. */
-.status::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  margin-top: 5px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
+.status--err,.status--warn {
+  color:var(--magic-error);
 }
 
-/* Класс без модификатора означает проверку или восстановление связи. Пунктирное
-   кольцо отличает его от покоя и при выключенной анимации — движение здесь
-   дополнительный сигнал, а не единственный. */
-.status:not(.status--on):not(.status--err):not(.status--off):not(.status--warn)::before {
-  border-style: dashed;
-  animation: pulse 1.4s ease-in-out infinite;
+.banner {
+  width:100%;
+  border:1px solid var(--magic-error);
+  background:var(--magic-note);
+  color:var(--magic-error);
+  padding:8px;
+  border-radius:5px;
+  margin-top:10px;
+  font-size:12px;
+  text-align:center;
 }
 
-/* Прокси занят чужим расширением: не отказ, но требует внимания. Квадрат —
-   четвёртая форма в том же словаре, ни с чем не путается. */
-.status--warn {
-  color: var(--warn);
-}
-.status--warn::before {
-  border: none;
-  border-radius: 1px;
-  background: currentColor;
-}
-
-.status--off {
-  color: var(--muted);
-}
-
-.status--on {
-  color: var(--on);
-}
-.status--on::before {
-  border: none;
-  background: currentColor;
-}
-
-.status--err {
-  color: var(--err);
-}
-.status--err::before {
-  border: none;
-  border-radius: 0;
-  background: currentColor;
-  clip-path: polygon(50% 0, 100% 100%, 0 100%);
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.3;
-  }
-}
-
-/* --- Логи ---------------------------------------------------------------- */
-
-/* Отделены линией и отступом, а не ещё одной карточкой. */
 .logs {
-  margin-top: var(--s4);
-  padding-top: var(--s3);
-  border-top: 1px solid var(--line);
+  margin-top:10px;
+  border-top:1px solid var(--magic-logsDivider);
+  padding-top:5px;
+  color:var(--magic-muted);
+  font-size:12px;
 }
 
-.logs summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 12px;
-  transition: color 0.12s ease;
-}
-.logs summary:hover {
-  color: var(--text);
-}
-.logs summary::marker {
-  color: var(--edge);
+summary {
+  cursor:pointer;
+  padding:4px 0;
+  min-height:28px;
 }
 
 #logView {
-  max-height: 140px;
-  overflow: auto;
-  background: var(--ink);
-  border: 1px solid var(--edge);
-  border-radius: var(--r-panel);
-  padding: var(--s3);
-  margin: var(--s3) 0 var(--s1);
-  font: 11px/1.4 var(--font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere; /* длинный URL в логе не должен растягивать попап */
-  color: var(--muted);
-  scrollbar-width: thin;
-  scrollbar-color: var(--edge) var(--ink);
+  max-height:140px;
+  overflow:auto;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  font:400 11px/1.5 var(--font-mono);
+  margin:8px 0;
 }
-
-/* --- Подвал -------------------------------------------------------------- */
 
 footer {
-  padding: var(--s3) var(--s4);
-  border-top: 1px solid var(--line);
+  padding:8px 14px 11px;
+  background:var(--magic-chrome);
+  border-top:1px solid var(--magic-chromeDivider);
+  font-size:12px;
 }
 
-/* Ссылка опознаётся подчёркиванием, а не цветом действия: --accent теперь
-   принадлежит только кнопке. */
 footer a {
-  color: var(--text);
-  text-decoration: underline;
-  text-decoration-color: var(--edge);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-  transition: text-decoration-color 0.12s ease;
-}
-footer a:hover {
-  text-decoration-color: var(--text);
+  color:var(--magic-text);
+  text-decoration:underline;
+  text-underline-offset:3px;
 }
 
-/* --- Служебное ----------------------------------------------------------- */
-
-/* Ставится и снимается из popup.js; !important защищает от порядка правил. */
-.hidden {
-  display: none !important;
+.footer-row {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:10px;
+  margin-top:8px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before {
-    animation: none !important;
-    transition-duration: 0.01ms !important;
-  }
+.theme-control select {
+  max-width:122px;
+  font-size:11px;
 }

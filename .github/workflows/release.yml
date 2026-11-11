@@ -24,142 +24,71 @@ jobs:
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.26"
+          go-version: "1.26.11"
           # The host has no third-party dependencies, so there is no go.sum and
           # nothing to cache. Without this, every run logs a "cache failed" warning.
           cache: false
 
       # Everything downstream stamps this version, so it is derived once, here.
-      # Without it every release reported 0.1.0 — and the Chrome Web Store rejects
-      # an upload whose version is not strictly greater than the previous one.
+      - name: Require approved core distribution
+        shell: pwsh
+        run: |
+          python dev/tests/policy_check.py --require-approved
+          if ($LASTEXITCODE -ne 0) { throw 'Core distribution acceptance is incomplete' }
+
       - name: Derive version from tag
         id: ver
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          $v = "${{ github.ref_name }}" -replace '^v', ''
-          if ($v -notmatch '^\d+(\.\d+){1,3}$') { throw "Tag '${{ github.ref_name }}' is not a version" }
+          $v = $env:RELEASE_TAG -replace '^v', ''
+          if ($v -notmatch '^\d+(\.\d+){1,3}$') { throw "Invalid release version: $v" }
           Write-Host "Version: $v"
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Stamp extension manifest
+      - name: Build and verify the pinned Windows core
         shell: pwsh
         run: |
-          $p = "extension/manifest.json"
-          # -Encoding UTF8 on BOTH ends: PS 5.1 reads as ANSI otherwise and mangles
-          # the em dash in the extension name.
-          $m = Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json
-          $m.version = "${{ steps.ver.outputs.version }}"
-          $json = $m | ConvertTo-Json -Depth 20
-          [System.IO.File]::WriteAllText((Resolve-Path $p), $json, (New-Object System.Text.UTF8Encoding($false)))
-          Get-Content $p -Raw -Encoding UTF8 | Select-String '"version"'
+          ./dev/scripts/build-core-candidate.ps1 -OutputDirectory dev/builds/core -IncludeSource
+          python dev/tests/policy_check.py --require-approved --bundle-dir dev/builds/core
+          if ($LASTEXITCODE -ne 0) { throw 'Core bundle policy check failed' }
 
-      - name: Build native host
+      - name: Assemble and verify Windows release files
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path vendor-bin | Out-Null
-          Push-Location native-host
-          go build -trimpath -ldflags "-X main.hostVersion=${{ steps.ver.outputs.version }}" -o ../vendor-bin/magicproxy-host.exe ./cmd/host
-          Pop-Location
-
-      # The version is PINNED, not "latest". Two reasons: a floating core silently
-      # changes what we ship, and GPLv3 §6 requires offering the source for the exact
-      # version conveyed — which is impossible if the version drifts per build.
-      - name: Download pinned sing-box core
-        shell: pwsh
-        run: |
-          $tag = (Get-Content third-party/sing-box/VERSION -Raw).Trim()
-          Write-Host "Pinned sing-box: $tag"
-          $headers = @{ "User-Agent" = "MagicProxy-CI" }
-          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/SagerNet/sing-box/releases/tags/$tag" -Headers $headers
-          $asset = $rel.assets | Where-Object { $_.name -match "windows-amd64\.zip$" -and $_.name -notmatch "legacy" } | Select-Object -First 1
-          if (-not $asset) { throw "No windows-amd64 asset for sing-box $tag" }
-          $zip = "$env:TEMP/sing-box.zip"
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -Headers $headers
-          # The version pin alone trusts GitHub's TLS; the hash pin trusts nothing.
-          # sing-box publishes no checksums, so this value was computed once from a
-          # download cross-checked against a locally verified binary, and committed.
-          $expected = (Get-Content third-party/sing-box/SHA256-windows-amd64 -Raw).Trim()
-          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if ($actual -ne $expected) { throw "sing-box zip SHA256 mismatch: got $actual, pinned $expected" }
-          $tmp = "$env:TEMP/sb"
-          Expand-Archive -Path $zip -DestinationPath $tmp -Force
-          $exe = Get-ChildItem -Path $tmp -Recurse -Filter "sing-box.exe" | Select-Object -First 1
-          Copy-Item $exe.FullName -Destination "vendor-bin/sing-box.exe" -Force
-          # Fail loudly if the binary does not report the version we pinned.
-          $reported = (& "vendor-bin/sing-box.exe" version | Select-Object -First 1)
-          Write-Host "Reported: $reported"
-          if ($reported -notmatch [regex]::Escape($tag.TrimStart('v'))) {
-            throw "sing-box reports '$reported' but $tag was pinned"
-          }
-
-      # Quality gate — deliberately AFTER the core download: config_test.go runs
-      # every protocol config through the real `sing-box check`, and skips itself
-      # when the binary is absent. Before the download this step was green while
-      # testing nothing.
-      - name: Vet and test native host
-        shell: pwsh
-        run: |
-          Push-Location native-host
-          go vet ./...
-          if ($LASTEXITCODE -ne 0) { throw "go vet failed" }
-          go test ./...
-          if ($LASTEXITCODE -ne 0) { throw "go test failed" }
-          Pop-Location
-
-      - name: Compile Inno Setup installer
-        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           choco install innosetup --no-progress -y
-          # The output filename stays MagicProxy-Setup.exe on purpose: the extension's
-          # onboarding links to .../releases/latest/download/MagicProxy-Setup.exe, and
-          # that stable URL is what makes the download work without hunting.
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} installer\magicproxy.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          ./dev/scripts/prepare-windows-candidate.ps1 -CoreDirectory dev/builds/core -InstallerCompiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' -OutputDirectory dev/builds/release -Version $env:RELEASE_VERSION
 
-      - name: Assemble portable bundle (zip)
+      - name: Run release checks
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          $d = "dist/MagicProxy"
-          New-Item -ItemType Directory -Force -Path "$d/vendor-bin" | Out-Null
-          Copy-Item -Recurse extension "$d/extension"
-          Copy-Item setup.ps1, setup.bat, uninstall.bat, README.md, LICENSE, SECURITY.md, PRIVACY.md "$d/"
-          # Only the documents a user of the bundle actually needs. This used to copy
-          # docs/ wholesale, which shipped the release checklist, the go-to-market
-          # plan and the internal state notes to everyone who downloaded the zip.
-          New-Item -ItemType Directory -Force -Path "$d/docs" | Out-Null
-          Copy-Item docs/HOW-IT-WORKS.md "$d/docs/"
-          # GPLv3 §6: the licence text and source pointer travel with the binary.
-          Copy-Item -Recurse third-party "$d/third-party"
-          Copy-Item "vendor-bin/magicproxy-host.exe", "vendor-bin/sing-box.exe" "$d/vendor-bin/"
-          # Do not ship private keys or dev-only tooling.
-          if (Test-Path "$d/extension/tools") { Remove-Item -Recurse -Force "$d/extension/tools" }
-          # Build the zip with forward-slash entry names (Compress-Archive on Windows
-          # PowerShell writes backslashes, which is not what the ZIP spec mandates).
-          Add-Type -AssemblyName System.IO.Compression
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $out = (Resolve-Path .).Path + "\MagicProxy-windows-amd64.zip"
-          if (Test-Path $out) { Remove-Item $out -Force }
-          $zip = [System.IO.Compression.ZipFile]::Open($out, [System.IO.Compression.ZipArchiveMode]::Create)
+          $env:MAGICPROXY_TEST_CORE_PATH = (Resolve-Path dev/builds/core/magicproxy-core.exe).Path
+          $hostExe = 'dev/builds/release/staging/app/bin/magicproxy-host.exe'
+          Push-Location app/src
           try {
-            $base = (Resolve-Path $d).Path
-            Get-ChildItem -Recurse -File $base | ForEach-Object {
-              $rel = $_.FullName.Substring($base.Length + 1) -replace '\\', '/'
-              [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $rel) | Out-Null
-            }
-          } finally { $zip.Dispose() }
-
-      - name: Generate checksums
-        shell: pwsh
-        run: |
-          $files = @("installer/Output/MagicProxy-Setup.exe", "MagicProxy-windows-amd64.zip")
-          $lines = foreach ($f in $files) {
-            $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
-            "$h  $(Split-Path $f -Leaf)"
-          }
-          # LF, not CRLF: Out-File writes Windows line endings, and `sha256sum -c`
-          # on Linux/Git Bash then reports every file as "No such file" — the one
-          # tool people actually use to verify a download must accept the file.
-          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "SHA256SUMS.txt"), (($lines -join "`n") + "`n"), (New-Object System.Text.ASCIIEncoding))
-          Get-Content SHA256SUMS.txt
+            go vet ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
+            go test -count=1 ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
+          } finally { Pop-Location }
+          ./dev/scripts/check-security.ps1 -CorePath $env:MAGICPROXY_TEST_CORE_PATH -HostPath $hostExe
+          node dev/tests/extension.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Extension tests failed' }
+          node dev/tests/native-client.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Native session regression failed' }
+          node dev/tests/static_check.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Static checks failed' }
+          python dev/tests/native_acceptance.py --host $hostExe
+          if ($LASTEXITCODE -ne 0) { throw 'Native acceptance failed' }
+          ./dev/scripts/pack-extension.ps1 -Version $env:RELEASE_VERSION
+          python dev/tests/package_check.py dev/builds/extension/MagicProxy-extension-store.zip --version $env:RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'Store package failed' }
 
       # Cryptographic build provenance. On the Free plan this is available for
       # PUBLIC repositories only, so it is skipped while the repo is private —
@@ -169,16 +98,17 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
-            installer/Output/MagicProxy-Setup.exe
-            MagicProxy-windows-amd64.zip
+            dev/builds/release/MagicProxy-Setup.exe
+            dev/builds/release/MagicProxy-windows-amd64.zip
 
       - name: Publish release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           files: |
-            installer/Output/MagicProxy-Setup.exe
-            MagicProxy-windows-amd64.zip
-            SHA256SUMS.txt
+            dev/builds/release/MagicProxy-Setup.exe
+            dev/builds/release/MagicProxy-windows-amd64.zip
+            dev/builds/release/MagicProxy-Core-source.zip
+            dev/builds/release/SHA256SUMS.txt
           generate_release_notes: true
           body_path: .github/release-body.md
           append_body: true

@@ -3,41 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="../common/palette.css" />
+    <link rel="stylesheet" href="../common/appearance.css" />
     <link rel="stylesheet" href="popup.css" />
+    <script type="module" src="../common/appearance.js"></script>
     <title>MagicProxy</title>
   </head>
   <body>
     <header>
-      <span class="logo">🪄 MagicProxy</span>
-      <span id="hostStatus" class="pill pill--muted" title="Native host">host…</span>
-    </header>
-
-    <main>
-      <button id="hostBanner" class="banner hidden"></button>
-
-      <div class="row">
-        <label for="profileSelect" data-i18n="profileLabel">Профиль</label>
-        <select id="profileSelect"></select>
+      <div>
+        <img class="brand-wordmark brand-dark" src="../../assets/brand/magicproxy-dark.svg" alt="MagicProxy" width="160" height="41" />
+        <img class="brand-wordmark brand-light" src="../../assets/brand/magicproxy-light.svg" alt="MagicProxy" width="160" height="41" />
       </div>
-
-      <!-- Starts disabled: until intent is read from storage the label would be
-           wrong, and clicking would fire enable() at a user who wanted off. -->
-      <button id="toggleBtn" class="toggle toggle--off" disabled data-i18n="toggleOff">Включить</button>
-
-      <!-- Нейтральное начальное значение. Зашитое сюда «Выключено» держалось до
-           конца опроса хоста и врало включённому пользователю. -->
-      <div id="statusLine" class="status" data-i18n="checking">Проверяю…</div>
-
-      <details class="logs">
-        <summary data-i18n="coreLogs">Логи ядра</summary>
-        <pre id="logView"></pre>
-      </details>
+      <button id="hostStatus" class="host-status" type="button" data-i18n="checking">Проверяю…</button>
+    </header>
+    <main>
+      <p class="scope" data-i18n="popupScope">Только этот профиль браузера</p>
+      <div class="power-wrap">
+        <!-- Intent is read before enabling: ON users must always be able to stop. -->
+        <button id="toggleBtn" class="toggle toggle--off" type="button" disabled aria-pressed="false" aria-labelledby="toggleLabel" aria-describedby="connectionState statusLine">
+          <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 2v10M6.35 4.93a9 9 0 1 0 11.3 0" /></svg>
+        </button>
+      </div>
+      <p id="toggleLabel" class="action-label" data-i18n="checking">Проверяю…</p>
+      <div class="connection-state" aria-live="polite"><span class="state-dot" aria-hidden="true"></span><span id="connectionState" data-i18n="checking">Проверяю…</span></div>
+      <label for="profileSelect" data-i18n="popupConnection">Подключение</label>
+      <select id="profileSelect"></select>
+      <div id="statusLine" class="status" role="status" data-i18n="checking">Проверяю…</div>
+      <button id="hostBanner" class="banner hidden" type="button"></button>
+      <details class="logs"><summary data-i18n="coreLogs">Логи ядра</summary><pre id="logView"></pre></details>
     </main>
-
     <footer>
       <a id="optionsLink" href="#" data-i18n="optionsLink">Профили и настройки →</a>
+      <div class="footer-row">
+        <div class="brand-attribution"><span>by</span><img class="brand-dark" src="../../assets/brand/magicmax-dark.svg" alt="MagicMax" width="80" height="24" /><img class="brand-light" src="../../assets/brand/magicmax-light.svg" alt="MagicMax" width="80" height="24" /></div>
+        <div class="theme-control"><label for="themeSelect" class="visually-hidden" data-i18n="themeLabel">Тема</label><select id="themeSelect"><option value="system" data-i18n="themeSystem">Системная</option><option value="light" data-i18n="themeLight">Светлая</option><option value="dark" data-i18n="themeDark">Тёмная</option></select></div>
+      </div>
     </footer>
-
     <script type="module" src="popup.js"></script>
   </body>
 </html>

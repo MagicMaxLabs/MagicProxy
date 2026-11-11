@@ -1,0 +1,65 @@
+name: Quality
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Extension regression and static checks
+        shell: pwsh
+        run: |
+          node dev/tests/extension.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Extension regression failed' }
+          node dev/tests/native-client.test.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Native session regression failed' }
+          node dev/tests/static_check.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Extension static checks failed' }
+      - name: Validate Chrome Web Store package
+        shell: pwsh
+        run: |
+          ./dev/scripts/pack-extension.ps1
+          python dev/tests/package_check.py dev/builds/extension/MagicProxy-extension-store.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Store package validation failed' }
+      - name: Build core candidate and check policy
+        shell: pwsh
+        run: |
+          ./dev/scripts/build-core-candidate.ps1 -OutputDirectory app/bin
+          python dev/tests/policy_check.py
+          if ($LASTEXITCODE -ne 0) { throw 'Core policy check failed' }
+      - name: Host tests and isolated runtime
+        shell: pwsh
+        run: |
+          Push-Location app/src
+          try {
+            go vet ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
+            go test -count=1 ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
+            go build -trimpath -o ../bin/magicproxy-host.exe ./cmd/host
+            if ($LASTEXITCODE -ne 0) { throw 'Host build failed' }
+          } finally { Pop-Location }
+          python dev/tests/native_acceptance.py --host app/bin/magicproxy-host.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Native runtime acceptance failed' }
+      - name: Host security review
+        shell: pwsh
+        run: |
+          Push-Location app/src
+          try {
+            go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -json ./... | Out-File ../bin/host-source-vulncheck.json -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { throw 'Host source scanner failed' }
+            go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -json -mode=binary ../bin/magicproxy-host.exe | Out-File ../bin/host-binary-vulncheck.json -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { throw 'Host binary scanner failed' }
+          } finally { Pop-Location }
+          python dev/tests/vulnerability_check.py app/bin/host-source-vulncheck.json
+          if ($LASTEXITCODE -ne 0) { throw 'Unresolved host source advisory' }
+          python dev/tests/vulnerability_check.py app/bin/host-binary-vulncheck.json
+          if ($LASTEXITCODE -ne 0) { throw 'Unresolved host binary advisory' }

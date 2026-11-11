@@ -48,105 +48,54 @@
 </style>
 </head>
 <body>
-
 <h1>Privacy Policy — MagicProxy</h1>
-<p class="updated">Last updated: 14 August 2026</p>
+
+<p><strong>Last updated: 11 November 2026</strong></p>
 
 <h2>Short version</h2>
-<p>
-  MagicProxy has no servers, no accounts, no telemetry and no analytics. The
-  developers never receive any of your data, because there is nowhere for it to be
-  sent. Everything below describes what the software handles <strong>locally, on
-  your own computer</strong>.
-</p>
+
+<p>MagicProxy operates no proxy service, account system, telemetry endpoint or analytics. It stores your configuration on your computer and routes traffic to the server you choose. The developers do not automatically receive your profiles, traffic or diagnostics. Data you voluntarily submit in a support message is received through that support channel.</p>
 
 <h2>What the software handles</h2>
-<p>
-  <strong>Proxy server configuration that you enter.</strong> Server addresses,
-  ports, UUIDs, passwords, pre-shared keys and similar values. This is
-  authentication information. It is stored locally in your browser profile
-  (<code>chrome.storage.local</code>), it is <strong>not</strong> synced to your
-  Google account, and it is sent only to the MagicProxy background component
-  running on the same computer, which needs it to configure the networking core.
-</p>
-<p>
-  <strong>Your on/off state and routing rules.</strong> Stored locally in the same
-  way.
-</p>
-<p>
-  <strong>Diagnostic log lines produced by the networking core.</strong> Kept in
-  memory for display in the extension popup. Not written to disk by the extension,
-  and not transmitted. The core runs at a log level that does not record the sites
-  you visit.
-</p>
-<p>
-  <strong>A generated core configuration file.</strong> While the proxy runs, the
-  background component writes a configuration file containing your server details
-  to a temporary directory on your computer. It is removed when you uninstall.
-</p>
+
+<p><strong>Network adapter selection.</strong> The Windows component provides the names of active physical adapters to the extension. If you choose an adapter, its name is stored locally in that profile and included in profile exports.</p>
+
+<p><strong>Proxy server configuration that you enter.</strong> Server addresses, ports, UUIDs, passwords, pre-shared keys and similar values. This is authentication information. It is stored locally in your browser profile (<code>chrome.storage.local</code>), it is <strong>not</strong> synced to your Google account, and it is sent only to the MagicProxy background component running on the same computer, which needs it to configure the networking core.</p>
+
+<p><strong>Your on/off state, routing rules and runtime diagnostics.</strong> Stored locally in the same way, including the latest status/error and automatic recovery state.</p>
+
+<p><strong>Diagnostic log lines produced by the networking core.</strong> Kept in memory for display in the extension popup. Not written to disk by the extension, and not transmitted. The core uses the <code>warn</code> log level, which avoids routine per-connection history. Warnings and errors can still contain destination hostnames, IP addresses and connection details. The extension keeps at most 200 log entries in worker memory. Review logs and exported profiles before voluntarily sharing them with anyone.</p>
+
+<p><strong>A generated core configuration file.</strong> While the proxy runs, the background component writes a configuration file containing your server details to a temporary directory owned by that host process on your computer. Normal stopping/exiting removes the configuration; validation files are removed after the check. A forced crash can leave files behind. Later hosts remove old directories only when the owning process is no longer alive; uninstall does not wipe the shared temporary tree because another browser profile may still be using it.</p>
 
 <h2>What is never collected</h2>
-<p>
-  No browsing history. No page contents. No URLs. No cookies. No form data. No
-  identifiers. No usage statistics. No crash reports.
-</p>
-<p>
-  The extension declares <strong>no host permissions</strong> and injects no
-  scripts into web pages. Its permissions are limited to <code>proxy</code>,
-  <code>privacy</code>, <code>storage</code>, <code>nativeMessaging</code> and
-  <code>alarms</code>. The <code>privacy</code> permission is used for exactly
-  one thing: while the proxy is on, the profile's WebRTC policy is set to
-  <code>disable_non_proxied_udp</code> so WebRTC cannot leak your real IP address
-  around the tunnel; the policy is removed when the proxy is switched off. No
-  data is read through this API.
-</p>
+
+<p>MagicProxy does not inspect page contents, cookies or form data, and does not automatically transmit browsing history, analytics or crash reports to its developers. Proxying necessarily processes destinations, and diagnostic error lines can include destination information as described above.</p>
+
+<p>The extension declares <strong>no host permissions</strong> and injects no scripts into web pages. Its permissions are limited to <code>proxy</code>, <code>privacy</code>, <code>storage</code>, <code>nativeMessaging</code> and <code>alarms</code>. The <code>privacy</code> permission is used for exactly one thing: while the proxy is on, the profile&#x27;s WebRTC policy is set to <code>disable_non_proxied_udp</code> so WebRTC cannot leak your real IP address around the tunnel; the policy is removed when the proxy is switched off. No data is read through this API.</p>
 
 <h2>Network connections the software makes by design</h2>
-<ol>
-  <li>
-    <strong>To the proxy server you configure.</strong> That server carries your
-    traffic and sees your IP address and your destinations. We have no relationship
-    with it — choose a server you trust.
-  </li>
-  <li>
-    <strong>To GitHub</strong>, only if you use the optional “check for core
-    updates” function. GitHub sees your IP address for that request. The installer
-    itself downloads nothing; the networking core is bundled.
-  </li>
-</ol>
-<p>That is the complete list. The software contacts no other host.</p>
+
+<p>1. <strong>To the proxy server you configure.</strong> That server carries your traffic and sees    your IP address and your destinations. We have no relationship with it — choose a    server you trust. 2. <strong>To DNS resolvers.</strong> The operating system resolves the proxy server&#x27;s hostname    before the tunnel exists; a WireGuard peer hostname is also resolved during    configuration. Destination DNS handled by the core is configured to use the    resolver through the proxy (<code>1.1.1.1</code> by default, or the configured address).    Direct routing exceptions and traffic outside the selected browser profile    retain their ordinary DNS behaviour. 3. <strong>To GitHub and its release delivery hosts</strong>, when you open a download link for the companion application. These services see your IP and ordinary request metadata. The Windows installer and portable archive include the core. This release disables in-app core downloads and update checks. 4. <strong>To pages you open explicitly</strong>, such as the extension store, documentation    and support links. Their own privacy policies apply.</p>
+
+<p><strong>Connection checks.</strong> Manual checks and optional automatic checks of the running proxy make a fixed HTTPS request to <code>api64.ipify.org</code> through the proxy being checked. Automatic checks are off until you enable them in the profile settings. ipify sees the exit IP and ordinary request metadata. The extension keeps the exit IP, elapsed time and outcome in memory.</p>
+
+<p>Technical update pauses keep the proxy setting and WebRTC restriction while ON; user OFF clears them. Browser policies or other extensions can prevent these settings from taking effect; the interface reports that limitation.</p>
 
 <h2>Limited Use disclosure</h2>
-<p>
-  Our use of information received from Google APIs adheres to the
-  <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome
-  Web Store User Data Policy</a>, including the Limited Use requirements.
-</p>
+
+<p>Our use of information received from Google APIs adheres to the <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
 
 <h2>Data deletion</h2>
-<p>
-  Removing the extension deletes its local storage, including your server profiles.
-  Uninstalling the background component removes its files and its temporary
-  configuration. There is no server-side data to delete, because there is no server.
-</p>
+
+<p>Removing the extension deletes its local storage, including your server profiles. Uninstalling the background component removes its installed files and only the browser registrations still owned by that installation. It does not delete extension profiles, another installation&#x27;s registration or a live neighbouring host&#x27;s temporary files. After a forced crash, residual temporary configurations may require manual removal once their owning process has stopped. MagicProxy has no developer-operated server-side profile or traffic data to delete.</p>
 
 <h2>Changes to this policy</h2>
-<p>
-  Material changes will be noted in the project's
-  <a href="https://github.com/MagicMaxLabs/MagicProxy/blob/main/CHANGELOG.md">CHANGELOG.md</a>
-  and in the release notes, and this date will be updated.
-</p>
+
+<p>Material changes will be noted in the project&#x27;s <code>CHANGELOG.md</code> and in the release notes, and this date will be updated.</p>
 
 <h2>Contact</h2>
-<p>
-  <a href="mailto:magicmaxlabs@gmail.com">magicmaxlabs@gmail.com</a> ·
-  <a href="https://github.com/MagicMaxLabs/MagicProxy/issues">Issue tracker</a>
-</p>
 
-<footer>
-  <a href="./">MagicProxy</a> ·
-  <a href="https://github.com/MagicMaxLabs/MagicProxy">Source on GitHub</a>
-</footer>
-
+<p><strong>magicmaxlabs@gmail.com</strong> · https://github.com/MagicMaxLabs/MagicProxy/issues</p>
 </body>
 </html>

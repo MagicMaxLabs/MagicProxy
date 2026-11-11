@@ -2,6 +2,27 @@
 // documented in docs/PROTOCOL.md.
 
 import { STORAGE_KEYS, PROXY_MODE } from "../common/constants.js";
+import { validateProfile, connectionFingerprint } from "./schema.js";
+
+let worker = false;
+let writes = Promise.resolve();
+export function configureProfileStoreWorker() { worker = true; }
+export function serializeProfileMutation(fn) {
+  const result = writes.then(fn);
+  writes = result.catch(() => {});
+  return result;
+}
+function command(operation, payload) {
+  return new Promise((resolve, reject) => chrome.runtime.sendMessage({cmd: 'profileMutation', operation, payload}, response => {
+    const error = chrome.runtime.lastError;
+    if (error || !response?.ok) {
+      const failure = new Error(error?.message || response?.error || 'No response from profile store');
+      failure.code = response?.code || 'host_error';
+      reject(failure);
+    }
+    else resolve(response.data);
+  }));
+}
 
 function uuid() {
   return crypto.randomUUID();
@@ -18,6 +39,8 @@ export async function getProfile(id) {
 }
 
 export async function saveProfile(profile) {
+  if (!worker) return command('save', profile);
+  profile = validateProfile(profile);
   const profiles = await listProfiles();
   if (!profile.id) profile.id = uuid();
   const idx = profiles.findIndex((p) => p.id === profile.id);
@@ -28,6 +51,7 @@ export async function saveProfile(profile) {
 }
 
 export async function deleteProfile(id) {
+  if (!worker) return command('delete', id);
   const profiles = await listProfiles();
   const next = profiles.filter((p) => p.id !== id);
   await chrome.storage.local.set({ [STORAGE_KEYS.PROFILES]: next });
@@ -38,9 +62,7 @@ export async function deleteProfile(id) {
 // Отпечаток профиля для дедупликации: тип, адрес и учётные данные. Имя в
 // отпечаток не входит — провайдеры меняют «имя» записи в подписке при каждом
 // обновлении, и по имени один и тот же сервер считался бы новым.
-function fingerprint(p) {
-  return [p.type, p.server, p.port, p.uuid || p.password || p.username || ""].join("|");
-}
+const fingerprint = connectionFingerprint;
 
 /**
  * Импорт списка профилей с дедупликацией. Повторный импорт той же подписки
@@ -48,6 +70,10 @@ function fingerprint(p) {
  * @returns {{added: object[], skipped: number}}
  */
 export async function importProfiles(list) {
+  if (!worker) return command('import', list);
+  if (!Array.isArray(list) || list.length > 10000) throw new Error('Invalid profile list');
+  // Validate the entire batch before writing; an invalid tail must not partially import.
+  list = list.map(validateProfile);
   const existing = await listProfiles();
   const seen = new Set(existing.map(fingerprint));
   const added = [];
@@ -59,8 +85,12 @@ export async function importProfiles(list) {
       continue;
     }
     seen.add(fp);
-    added.push(await saveProfile(p));
+    const saved = { ...p, id: uuid() };
+    added.push(saved);
+    existing.push(saved);
   }
+  await chrome.storage.local.set({ [STORAGE_KEYS.PROFILES]: existing });
+  if (!(await getActiveProfileId()) && existing.length) await setActiveProfileId(existing[0].id);
   return { added, skipped };
 }
 
@@ -70,6 +100,7 @@ export async function getActiveProfileId() {
 }
 
 export async function setActiveProfileId(id) {
+  if (!worker) return command('select', id);
   await chrome.storage.local.set({ [STORAGE_KEYS.ACTIVE_PROFILE_ID]: id });
 }
 
@@ -90,5 +121,10 @@ export async function getRouting() {
 }
 
 export async function setRouting(routing) {
+  if (!worker) return command('routing', routing);
+  if (!routing || !['all','rules'].includes(routing.mode) ||
+      ['proxyDomains','directDomains','bypass'].some(key => routing[key] !== undefined && (!Array.isArray(routing[key]) || routing[key].some(v => typeof v !== 'string'))) ||
+      (routing.final !== undefined && !['proxy','direct'].includes(routing.final)) ||
+      (routing.rules !== undefined && !Array.isArray(routing.rules))) throw new Error('Invalid routing');
   await chrome.storage.local.set({ [STORAGE_KEYS.ROUTING]: routing });
 }

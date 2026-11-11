@@ -6,8 +6,9 @@
 
 import { DOWNLOAD_MIRRORS, RELEASES_URL } from "../common/constants.js";
 import { parseSubscription, looksLikeSubscriptionUrl } from "../lib/parse.js";
-import { importProfiles, listProfiles, setActiveProfileId } from "../lib/profiles.js";
+import { importProfiles } from "../lib/profiles.js";
 import { t, localizeDom } from "../lib/i18n.js";
+import { humanError } from '../lib/errors.js';
 
 const $ = (id) => document.getElementById(id);
 const STATES = ["checking", "ready", "missing", "coreBlocked"];
@@ -155,11 +156,12 @@ $("quickImportBtn").addEventListener("click", async () => {
     msg.className = "hint bad";
     return;
   }
-  const { added, skipped } = await importProfiles(profiles);
+  let added, skipped;
+  try { ({ added, skipped } = await importProfiles(profiles)); }
+  catch (e) { msg.textContent = humanError(e); msg.className = 'hint bad'; return; }
   // Without an active profile the popup renders a table with nothing selected and
   // a disabled button, which reads as "nothing happened".
-  const all = await listProfiles();
-  if (all.length) await setActiveProfileId(added[0]?.id || all[0].id);
+  // The worker selects the first profile only if there is no existing selection.
   msg.textContent =
     t("obAdded", [String(added.length)]) +
     (skipped ? t("obAddedDup", [String(skipped)]) : "") +

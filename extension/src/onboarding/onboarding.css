@@ -1,146 +1,108 @@
-@charset "UTF-8";
-
-/* Палитра общая с popup.css — там же её вывод и обоснование. */
-:root {
-  color-scheme: dark;
-  --ink: #0a1213;
-  --bg: #10191a;
-  --panel: #1b2627;
-  --off: #3a4648;
-  --line: #344041;
-  --edge: #637274;
-  --text: #e2e9ea;
-  --muted: #96a3a4;
-  --on: #54dd7c;
-  --warn: #f7bc50;
-  --err: #f97770;
-  --accent: #0073a1;
-  --accent-hover: #007db0;
-  --focus: #59e4f3;
-  --font-ui: system-ui, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Arial, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "Segoe UI Mono", "DejaVu Sans Mono", monospace;
-  accent-color: var(--accent);
-}
-* { box-sizing: border-box; }
 body {
-  margin: 0;
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg);
-  color: var(--text);
-  font: 15px/1.6 var(--font-ui);
-  padding: 24px;
+  min-height:100vh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:24px;
+  font-size:15px;
+  line-height:1.6;
 }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
 .card {
-  width: 560px;
-  max-width: 100%;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 32px;
+  width:600px;
+  max-width:100%;
 }
-h1 { font-size: 22px; margin: 0 0 20px; }
-/* Заголовки здесь — фразы («Фоновый компонент есть, но ядро не запускается»),
-   поэтому это настоящий заголовок, а не набранная капителью подпись раздела. */
-h2 { font-size: 18px; line-height: 1.35; margin: 6px 0 10px; }
-p { color: var(--text); }
-.hint { color: var(--muted); font-size: 13px; }
-.state { text-align: center; }
-.hidden { display: none !important; }
-ol { text-align: left; color: var(--text); padding-left: 20px; }
-ol li { margin: 6px 0; }
+
+.state {
+  text-align:center;
+  background:var(--magic-surface);
+  border:1px solid var(--magic-logsDivider);
+  border-radius:8px;
+  padding:24px;
+}
+
+h2 {
+  font-size:20px;
+  line-height:1.35;
+  margin:6px 0 10px;
+}
+
 .badge {
-  width: 52px; height: 52px; line-height: 52px;
-  border-radius: 50%;
-  font-size: 26px; font-weight: 700;
-  margin: 0 auto 6px;
+  width:52px;
+  height:52px;
+  display:grid;
+  place-items:center;
+  border:1px solid currentColor;
+  border-radius:50%;
+  font-size:26px;
+  font-weight:500;
+  margin:0 auto 10px;
 }
-.badge--ok { background: rgba(84, 221, 124, .15); color: var(--on); }
-.badge--warn { background: rgba(247, 188, 80, .15); color: var(--warn); }
-.actions { display: flex; gap: 12px; justify-content: center; margin: 18px 0 6px; flex-wrap: wrap; }
-.btn, button {
-  display: inline-block;
-  background: var(--accent);
-  color: #fff;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 11px 20px;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-  transition: background-color .12s ease, border-color .12s ease;
+
+.badge--ok {
+  color:var(--magic-onState);
 }
-/* Явный оттенок вместо filter: brightness(1.1) — та осветляла заливку до 4.45:1
-   под белым текстом. */
-/* :not(:disabled) — в Chromium :hover срабатывает и на выключенной кнопке. */
-.btn:not(:disabled):hover, button:not(:disabled):hover { background: var(--accent-hover); }
-button:disabled { background: var(--bg); border-color: var(--line); color: var(--muted); cursor: default; }
-/* Заливка --off даёт к фону 1.83:1, границу элемента несёт контур. */
-.btn--secondary { background: var(--off); border-color: var(--edge); color: var(--text); }
-.btn--secondary:not(:disabled):hover { background: #465254; }
-.spinner {
-  width: 34px; height: 34px;
-  border: 3px solid var(--line);
-  border-top-color: var(--text);
-  border-radius: 50%;
-  margin: 0 auto 12px;
-  animation: spin 0.8s linear infinite;
+
+.badge--warn {
+  color:var(--magic-error);
 }
-@keyframes spin { to { transform: rotate(360deg); } }
-.muted { color: var(--muted); }
-.centered { text-align: center; }
-.steps {
-  text-align: left;
-  color: var(--text);
-  padding-left: 20px;
-  margin: 14px 0;
+
+.actions {
+  justify-content:center;
 }
-.steps li { margin: 10px 0; }
+
+ol,.steps {
+  text-align:left;
+  padding-left:20px;
+}
+
+.steps li {
+  margin:10px 0;
+}
+
 .key {
-  display: inline-block;
-  padding: 0 5px;
-  border: 1px solid var(--edge);
-  border-radius: 4px;
-  background: var(--ink);
-  font-family: var(--font-mono);
-  font-size: .92em;
+  display:inline-block;
+  padding:0 5px;
+  border:1px solid var(--magic-border);
+  border-radius:4px;
+  background:var(--magic-note);
+  font-family:var(--font-mono);
 }
-textarea {
-  width: 100%;
-  margin-top: 6px;
-  background: var(--ink);
-  color: var(--text);
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  padding: 8px;
-  font: 12px/1.45 var(--font-mono);
-  resize: vertical;
-}
-.ok { color: var(--on); }
-.bad { color: var(--err); }
-/* --accent как текст даёт 2.93:1 на панели — ссылка держится подчёркиванием. */
-#mirrors a {
-  color: var(--text);
-  text-decoration: underline;
-  text-decoration-color: var(--edge);
-  text-underline-offset: 3px;
-}
-#mirrors a:hover { text-decoration-color: currentColor; }
 
-details { text-align: left; margin-top: 18px; }
-summary { cursor: pointer; color: var(--muted); }
-summary::marker { color: var(--edge); }
-code { background: var(--ink); padding: 1px 6px; border-radius: 4px; font-family: var(--font-mono); font-size: .92em; }
+details {
+  text-align:left;
+  margin-top:18px;
+}
 
-/* Крутящийся индикатор — единственная непрерывная анимация в интерфейсе.
-   Убирать её целиком нельзя (это сигнал «идёт проверка»), поэтому вращение
-   заменяется затуханием. */
-@media (prefers-reduced-motion: reduce) {
-  .spinner { animation: fade 1.6s ease-in-out infinite; }
-  @keyframes fade { 50% { opacity: .35; } }
-  .btn, button, .btn--secondary { transition-duration: 0.01ms; }
+.centered {
+  text-align:center;
+}
+
+.spinner {
+  width:34px;
+  height:34px;
+  border:3px solid var(--magic-logsDivider);
+  border-top-color:var(--magic-text);
+  border-radius:50%;
+  margin:0 auto 12px;
+  animation:spin .8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform:rotate(360deg);
+  }
+
+}
+
+@media(max-width:520px) {
+  body {
+    padding:12px;
+    align-items:flex-start;
+  }
+
+  .state {
+    padding:18px;
+  }
+
 }

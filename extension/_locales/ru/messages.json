@@ -3,7 +3,7 @@
     "message": "MagicProxy — прокси одного профиля браузера"
   },
   "extDescription": {
-    "message": "Один профиль браузера ходит через ваш прокси-сервер. Остальные профили и вся система — напрямую."
+    "message": "Прокси для одного профиля браузера через ваш сервер. Требуется фоновый компонент MagicProxy для Windows."
   },
   "titleOn": {
     "message": "MagicProxy — включено"
@@ -268,7 +268,7 @@
     }
   },
   "updRunning": {
-    "message": "Скачиваю и обновляю (прокси будет ненадолго выключен)…"
+    "message": "Обновляем проверенное ядро. При ON трафик заблокирован; OFF отменяет операцию."
   },
   "updDone": {
     "message": "Обновлено до $V$ ✓",
@@ -483,5 +483,207 @@
         "content": "$1"
       }
     }
+  },
+  "statusUpdating": {
+    "message": "Обновляем ядро; трафик заблокирован до завершения. OFF отменяет операцию."
+  },
+  "statusRetryRequired": {
+    "message": "Автовосстановление остановлено после повторных ошибок. Выключите и включите прокси, чтобы повторить."
+  },
+  "statusConnectionUnverified": {
+    "message": "Ожидаю результат проверки связи."
+  },
+  "errInvalidProfile": {
+    "message": "В профиле неверные или незаполненные поля. Проверьте значения."
+  },
+  "errCoreStart": {
+    "message": "Не удалось запустить ядро. Подробности в диагностических логах."
+  },
+  "errCoreStop": {
+    "message": "Не удалось остановить ядро. Подробности в диагностических логах."
+  },
+  "errHostOperation": {
+    "message": "Помощник не смог выполнить операцию. Подробности в диагностических логах."
+  },
+  "errCorePolicyPending": {
+    "message": "Обновление ядра приостановлено до завершения проверки безопасности и приёмки новой сборки."
+  },
+  "themeLabel": {
+    "message": "Тема"
+  },
+  "themeSystem": {
+    "message": "Системная"
+  },
+  "themeLight": {
+    "message": "Светлая"
+  },
+  "themeDark": {
+    "message": "Тёмная"
+  },
+  "popupScope": {
+    "message": "Только этот профиль браузера"
+  },
+  "popupConnection": {
+    "message": "Подключение"
+  },
+  "popupHostReady": {
+    "message": "Компонент готов"
+  },
+  "popupHostMissing": {
+    "message": "Компонент недоступен"
+  },
+  "popupConnectionError": {
+    "message": "Ошибка подключения"
+  },
+  "popupStateOn": {
+    "message": "Прокси включён"
+  },
+  "popupStateOff": {
+    "message": "Прокси выключен"
+  },
+  "popupEmpty": {
+    "message": "Нет подключений"
+  },
+  "popupEmptyHelp": {
+    "message": "Добавь подключение в профилях и настройках."
+  },
+  "popupOffHelp": {
+    "message": "Выбранный сервер применяется только к этому профилю браузера."
+  },
+  "popupHostHelp": {
+    "message": "Открой инструкцию установки локального компонента ниже."
+  },
+  "popupUpdating": {
+    "message": "Обновление ядра"
+  },
+  "popupUpdateOff": {
+    "message": "Обновляется ядро. Прокси выключен."
+  },
+  "checkAllProfiles": {
+    "message": "Проверить все"
+  },
+  "checkOneProfile": {
+    "message": "Проверить"
+  },
+  "checkNamedProfile": {
+    "message": "Проверить $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectionCheckColumn": {
+    "message": "Связь"
+  },
+  "autoConnectionCheckLabel": { "message": "Проверять активное подключение автоматически" },
+  "autoConnectionCheckHint": { "message": "Пока прокси включён, MagicProxy обращается к api64.ipify.org через прокси примерно раз в две минуты. Сервис видит выходной IP прокси и метаданные запроса." },
+  "errCheckPreference": { "message": "Не удалось загрузить или сохранить настройку автопроверки." },
+  "connectionCheckHint": {
+    "message": "Проверка открывает api64.ipify.org через выбранный прокси. Активное подключение проверяется автоматически раз в 2 минуты."
+  },
+  "connectionCheckPending": {
+    "message": "Ещё не проверено"
+  },
+  "connectionCheckOk": {
+    "message": "HTTPS · $MS$ мс · IP $IP$",
+    "placeholders": {
+      "ms": {
+        "content": "$1"
+      },
+      "ip": {
+        "content": "$2"
+      }
+    }
+  },
+  "connectionCheckProgress": {
+    "message": "Проверяю $CURRENT$ из $TOTAL$…",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "connectionCheckSummary": {
+    "message": "Ответили $REACHABLE$ из $TOTAL$",
+    "placeholders": {
+      "reachable": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "probeBusy": {
+    "message": "Компонент занят. Повтори проверку чуть позже."
+  },
+  "probeChanged": {
+    "message": "Подключение изменилось. Повтори проверку."
+  },
+  "probeFailed": {
+    "message": "Не удалось открыть ipify через прокси."
+  },
+  "probeHost": {
+    "message": "Фоновый компонент не ответил на проверку."
+  },
+  "probeMissing": {
+    "message": "Профиль больше недоступен."
+  },
+  "probeResponse": {
+    "message": "ipify не вернул корректный IP."
+  },
+  "probeRouting": {
+    "message": "Текущие правила ядра не позволяют подтвердить маршрут проверки."
+  },
+  "probeStart": {
+    "message": "Не удалось запустить временное ядро для проверки."
+  },
+  "adapterLabel": { "message": "Сетевой адаптер" },
+  "adapterSystem": { "message": "Системный маршрут" },
+  "adapterSaved": {
+    "message": "$name$ (сохранён)",
+    "placeholders": { "name": { "content": "$1" } }
+  },
+  "adapterHint": { "message": "Адаптер для соединения с сервером этого профиля." },
+  "adapterListFailed": { "message": "Не удалось получить список адаптеров. Проверь версию фонового компонента." },
+  "adapterUnavailable": { "message": "Выбранный сетевой адаптер недоступен." },
+  "adapterUnsupported": { "message": "Обнови фоновый компонент MagicProxy для выбора адаптера." },
+  "probeUnsupported": {
+    "message": "Для сетевой проверки обнови фоновый компонент MagicProxy."
+  },
+  "probeWireGuard": {
+    "message": "Заверши активное подключение WireGuard перед проверкой другого WireGuard-профиля."
+  },
+  "dataConnectionCheck": {
+    "message": "<strong>Проверка связи.</strong> Локальный компонент отправляет HTTPS-запрос к api64.ipify.org через проверяемый прокси. Сервис видит выходной IP и параметры запроса. Результаты хранятся в памяти расширения."
+  },
+  "updInstalledVersion": {
+    "message": "Установлено $VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "updLatestVersion": {
+    "message": "Последняя версия на GitHub — $VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "updUnknownVersion": {
+    "message": "Не удалось определить установленную версию."
+  },
+  "updAvailabilityUnknown": {
+    "message": "Не удалось определить доступную версию."
+  },
+  "updLegacyComponent": {
+    "message": "Для установки обновления нужен новый фоновый компонент."
   }
 }

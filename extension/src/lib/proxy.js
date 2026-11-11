@@ -226,3 +226,18 @@ export async function clearIfOurs() {
 export async function current() {
   return chrome.proxy.settings.get({ incognito: false });
 }
+
+// Pause all proxied browsing without any DIRECT fallback or configured exceptions.
+// Port zero cannot be a listening TCP endpoint. User OFF clears this setting.
+export async function pause() {
+  const config = {mode:'pac_script', pacScript:{mandatory:true, data:'function FindProxyForURL(url, host) { return "PROXY 127.0.0.1:0"; }'}};
+  await chrome.proxy.settings.set({value:config, scope:'regular'});
+  const st = await chrome.proxy.settings.get({});
+  if (st.levelOfControl !== 'controlled_by_this_extension') throw new ProxyControlError(st.levelOfControl);
+  return {webrtcGuarded:await applyWebRTCGuard().catch(() => false)};
+}
+
+export async function webRTCGuarded() {
+  try { return (await chrome.privacy.network.webRTCIPHandlingPolicy.get({})).value === 'disable_non_proxied_udp'; }
+  catch { return false; }
+}

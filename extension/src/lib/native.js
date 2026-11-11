@@ -32,10 +32,15 @@ function handleMessage(msg) {
   clearTimeout(entry.timer);
   pending.delete(msg.id);
   if (msg.ok) entry.resolve(msg.result ?? {});
-  else entry.reject(new Error(msg.error || "native host error"));
+  else {
+    const error = new Error(msg.error || "native host error");
+    error.code = msg.code || 'host_error';
+    entry.reject(error);
+  }
 }
 
-function handleDisconnect() {
+function handleDisconnect(session) {
+  if (port !== session) return;
   const err = chrome.runtime.lastError;
   const reason = err ? err.message : "disconnected";
   console.warn("[native] host disconnected:", reason);
@@ -56,20 +61,22 @@ function handleDisconnect() {
 
 export function connect() {
   if (port) return port;
-  port = chrome.runtime.connectNative(NATIVE_HOST_NAME);
-  port.onMessage.addListener(handleMessage);
-  port.onDisconnect.addListener(handleDisconnect);
+  const session = chrome.runtime.connectNative(NATIVE_HOST_NAME);
+  port = session;
+  session.onMessage.addListener(msg => { if (port === session) handleMessage(msg); });
+  session.onDisconnect.addListener(() => handleDisconnect(session));
   return port;
 }
 
 export function disconnect() {
   if (port) {
+    const session = port;
+    handleDisconnect(session);
     try {
-      port.disconnect();
+      session.disconnect();
     } catch (_) {
       /* ignore */
     }
-    port = null;
   }
 }
 
@@ -88,8 +95,12 @@ export function onEvent(fn) {
  * @param {object} payload
  * @param {number} timeoutMs
  */
-export function request(type, payload = {}, timeoutMs = 15000) {
+export function request(type, payload = {}, timeoutMs = 15000, expectedPort = null) {
   return new Promise((resolve, reject) => {
+    if (expectedPort && port !== expectedPort) {
+      reject(new Error("native host session changed before the request"));
+      return;
+    }
     let p;
     try {
       p = connect();
@@ -100,6 +111,11 @@ export function request(type, payload = {}, timeoutMs = 15000) {
     const id = nextId();
     const timer = setTimeout(() => {
       pending.delete(id);
+      if (type === 'updateCore') {
+        // Closing the native session cancels its host-scoped transaction. A late
+        // successful response must never swap binaries after this caller timed out.
+        if (port === p) disconnect();
+      }
       reject(new Error(`native host timeout for "${type}"`));
     }, timeoutMs);
     pending.set(id, { resolve, reject, timer });
@@ -113,13 +129,47 @@ export function request(type, payload = {}, timeoutMs = 15000) {
   });
 }
 
+async function requestWithAdapter(type, payload, timeoutMs) {
+  const name = payload.profile?.bindInterface;
+  if (!name) return request(type, payload, timeoutMs);
+
+  const session = connect();
+  try {
+    const result = await request("checkNetworkAdapter", { name }, 5000, session);
+    if (result.available !== true) {
+      const error = new Error("native host did not validate the network adapter");
+      error.code = "adapter_unsupported";
+      throw error;
+    }
+  } catch (error) {
+    if (error.code === "unknown_request" || /unknown request type/i.test(error.message)) {
+      error.code = "adapter_unsupported";
+    }
+    throw error;
+  }
+  return request(type, payload, timeoutMs, session);
+}
+
 export const native = {
   ping: () => request("ping"),
   version: () => request("version"),
-  start: (payload) => request("start", payload, 30000),
-  stop: () => request("stop"),
+  networkAdapters: () => request("networkAdapters"),
+  start: (payload) => requestWithAdapter("start", payload, 30000),
+  stop: () => request("stop", {}, 30000),
   status: () => request("status"),
-  test: (profile) => request("test", { profile }, 30000),
-  checkUpdate: () => request("checkUpdate", {}, 30000),
-  updateCore: () => request("updateCore", {}, 120000),
+  test: (profile) => requestWithAdapter("test", { profile }, 30000),
+  checkConnection: (profile, activeOnly) => requestWithAdapter("checkConnection", { profile, activeOnly }, 35000),
+  checkUpdate: () => request("checkUpdate", {}, 45000),
+  updateCore: async (prepare) => {
+    const session = connect();
+    const { coreUpdateApproved } = await request("ping", {}, 5000, session);
+    if (coreUpdateApproved !== true) {
+      const error = new Error("native host has not confirmed an approved core update");
+      error.code = "update_not_approved";
+      throw error;
+    }
+    await prepare();
+    return request("updateCore", {}, 15 * 60 * 1000, session);
+  },
+  cancelUpdate: () => request('cancelUpdate'),
 };

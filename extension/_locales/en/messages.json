@@ -3,7 +3,7 @@
     "message": "MagicProxy — per-profile proxy for your own server"
   },
   "extDescription": {
-    "message": "Route one browser profile through your own proxy server. Other profiles and the rest of your system stay direct."
+    "message": "Route one browser profile through your own proxy server. Requires the MagicProxy companion app for Windows."
   },
   "titleOn": {
     "message": "MagicProxy — on"
@@ -268,7 +268,7 @@
     }
   },
   "updRunning": {
-    "message": "Downloading and updating (the proxy will be off for a moment)…"
+    "message": "Updating the approved core. Browsing is blocked while ON; OFF cancels the operation."
   },
   "updDone": {
     "message": "Updated to $V$ ✓",
@@ -483,5 +483,207 @@
         "content": "$1"
       }
     }
+  },
+  "statusUpdating": {
+    "message": "Updating core; browsing is blocked until it finishes. OFF cancels the operation."
+  },
+  "statusRetryRequired": {
+    "message": "Automatic recovery stopped after repeated failures. Switch OFF, then ON to retry."
+  },
+  "statusConnectionUnverified": {
+    "message": "Waiting for a connection check."
+  },
+  "errInvalidProfile": {
+    "message": "The profile has invalid or missing fields. Check its values."
+  },
+  "errCoreStart": {
+    "message": "The core could not start. See the diagnostic logs."
+  },
+  "errCoreStop": {
+    "message": "The core could not stop. See the diagnostic logs."
+  },
+  "errHostOperation": {
+    "message": "The helper could not complete the operation. See the diagnostic logs."
+  },
+  "errCorePolicyPending": {
+    "message": "Core updates are paused until a security-reviewed build passes acceptance."
+  },
+  "themeLabel": {
+    "message": "Theme"
+  },
+  "themeSystem": {
+    "message": "System"
+  },
+  "themeLight": {
+    "message": "Light"
+  },
+  "themeDark": {
+    "message": "Dark"
+  },
+  "popupScope": {
+    "message": "Only this browser profile"
+  },
+  "popupConnection": {
+    "message": "Connection"
+  },
+  "popupHostReady": {
+    "message": "Component ready"
+  },
+  "popupHostMissing": {
+    "message": "Component unavailable"
+  },
+  "popupConnectionError": {
+    "message": "Connection error"
+  },
+  "popupStateOn": {
+    "message": "Proxy on"
+  },
+  "popupStateOff": {
+    "message": "Proxy off"
+  },
+  "popupEmpty": {
+    "message": "No connections"
+  },
+  "popupEmptyHelp": {
+    "message": "Add a connection in profiles and settings."
+  },
+  "popupOffHelp": {
+    "message": "The selected server applies only to this browser profile."
+  },
+  "popupHostHelp": {
+    "message": "Open the local component setup instructions below."
+  },
+  "popupUpdating": {
+    "message": "Updating core"
+  },
+  "popupUpdateOff": {
+    "message": "The core is updating. Proxy is off."
+  },
+  "checkAllProfiles": {
+    "message": "Check all"
+  },
+  "checkOneProfile": {
+    "message": "Check"
+  },
+  "checkNamedProfile": {
+    "message": "Check $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectionCheckColumn": {
+    "message": "Connection"
+  },
+  "autoConnectionCheckLabel": { "message": "Automatically check the active connection" },
+  "autoConnectionCheckHint": { "message": "While the proxy is on, MagicProxy checks api64.ipify.org about every two minutes through your proxy. The service sees the proxy exit IP and request metadata." },
+  "errCheckPreference": { "message": "Could not load or save the automatic check setting." },
+  "connectionCheckHint": {
+    "message": "Checks open api64.ipify.org through the selected proxy. The active connection is checked every 2 minutes."
+  },
+  "connectionCheckPending": {
+    "message": "Not checked yet"
+  },
+  "connectionCheckOk": {
+    "message": "HTTPS · $MS$ ms · IP $IP$",
+    "placeholders": {
+      "ms": {
+        "content": "$1"
+      },
+      "ip": {
+        "content": "$2"
+      }
+    }
+  },
+  "connectionCheckProgress": {
+    "message": "Checking $CURRENT$ of $TOTAL$…",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "connectionCheckSummary": {
+    "message": "$REACHABLE$ of $TOTAL$ responded",
+    "placeholders": {
+      "reachable": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "probeBusy": {
+    "message": "Component busy. Try again shortly."
+  },
+  "probeChanged": {
+    "message": "The connection changed. Run the check again."
+  },
+  "probeFailed": {
+    "message": "Could not reach ipify through the proxy."
+  },
+  "probeHost": {
+    "message": "The background component did not answer the check."
+  },
+  "probeMissing": {
+    "message": "This profile is no longer available."
+  },
+  "probeResponse": {
+    "message": "ipify did not return a valid IP address."
+  },
+  "probeRouting": {
+    "message": "The current core rules prevent verifying the check route."
+  },
+  "probeStart": {
+    "message": "Could not start a temporary core for this check."
+  },
+  "adapterLabel": { "message": "Network adapter" },
+  "adapterSystem": { "message": "System route" },
+  "adapterSaved": {
+    "message": "$name$ (saved)",
+    "placeholders": { "name": { "content": "$1" } }
+  },
+  "adapterHint": { "message": "Adapter used to connect to this profile’s server." },
+  "adapterListFailed": { "message": "Could not load network adapters. Check the companion app version." },
+  "adapterUnavailable": { "message": "The selected network adapter is unavailable." },
+  "adapterUnsupported": { "message": "Update the MagicProxy companion app to select a network adapter." },
+  "probeUnsupported": {
+    "message": "Update the MagicProxy background component to run network checks."
+  },
+  "probeWireGuard": {
+    "message": "Stop the active WireGuard connection before testing a different WireGuard profile."
+  },
+  "dataConnectionCheck": {
+    "message": "<strong>Connection checks.</strong> The local component sends an HTTPS request to api64.ipify.org through the proxy being checked. The service sees the exit IP and request metadata. Results are kept in extension memory."
+  },
+  "updInstalledVersion": {
+    "message": "Installed version: $VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "updLatestVersion": {
+    "message": "Latest version on GitHub: $VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "updUnknownVersion": {
+    "message": "Could not determine the installed version."
+  },
+  "updAvailabilityUnknown": {
+    "message": "Could not determine the available version."
+  },
+  "updLegacyComponent": {
+    "message": "Updating the core requires a newer background component."
   }
 }

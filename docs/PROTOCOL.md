@@ -9,7 +9,7 @@
 ```jsonc
 {
   "id": "req-uuid",          // корреляционный id
-  "type": "start",           // ping | version | start | stop | status | test
+  "type": "start",           // ping | version | start | stop | status | test | checkUpdate | updateCore | cancelUpdate
   "payload": { ... }         // зависит от type
 }
 ```
@@ -21,7 +21,8 @@
   "id": "req-uuid",          // тот же id
   "ok": true,
   "result": { ... },         // при ok=true
-  "error": "текст"           // при ok=false
+  "error": "технический текст", // при ok=false
+  "code": "core_start_failed" // стабильный код для локализации
 }
 ```
 
@@ -35,7 +36,11 @@
 ## Типы запросов
 
 ### `ping`
-`payload: {}` → `result: { pong: true }`
+`payload: {}` → `result: { pong: true, coreUpdateApproved: false }`
+
+`coreUpdateApproved` reflects the distribution policy of this host session.
+The extension requires an explicit `true` from that session before pausing the
+proxy or requesting `updateCore`.
 
 ### `version`
 → `result: { host: "0.1.0", singbox: "1.x.y" }`
@@ -47,9 +52,9 @@
   "inbound": { "listen": "127.0.0.1", "port": 0 },   // 0 = автоподбор
   "routing": {
     "final": "proxy",                                  // proxy | direct
-    "rules": [ { "domainSuffix": ["ru"], "outbound": "direct" } ]
+    "rules": [ { "domain_suffix": ["ru"], "outbound": "direct" } ]
   },
-  "logLevel": "info"
+  "logLevel": "warn"
 }
 ```
 → `result: { "listen": "127.0.0.1", "port": 23808, "socks": true, "http": true }`
@@ -64,17 +69,54 @@
 `payload: { profile }` — валидация конфига через `sing-box check` (без запуска).
 → `result: { valid: true }` либо `ok:false, error`.
 
+### `checkConnection`
+
+`payload: { profile, activeOnly?: boolean }`. Компонент открывает фиксированный
+HTTPS-адрес `https://api64.ipify.org/` через SOCKS5 проверяемого ядра. При совпадении
+конфига используется живое ядро. Для остальных профилей создаётся временное ядро
+на отдельном порту. `activeOnly: true` требует совпадения с живым подключением.
+Результат содержит `{ ip, latencyMs }` или `{ code }`. Время охватывает HTTPS-запрос
+и чтение ответа. Ошибка запроса к ipify сама по себе не устанавливает причину
+сбоя. Результаты проверок не меняют настройки прокси, профили или состояние ядра.
+
 ### `checkUpdate`
-Спрашивает GitHub о свежем релизе sing-box. Выполняется в горутине — `ping` и
-`status` продолжают отвечать; сетевые вызовы с таймаутом.
-→ `result: { "current": "1.13.14", "latest": "1.13.16", "updateAvailable": true, "downloadUrl": "…" }`
+Спрашивает GitHub о свежем релизе, но разрешает установку только версии,
+зафиксированной в host policy вместе с SHA-256. Latest — информационное поле,
+а `updateAvailable` сравнивает current с approved.
+→ `result: { "current": "1.13.14", "latest": "1.14.2", "approved": "1.13.16", "updateAvailable": true, "downloadUrl": "…" }`
+
+`policyReady` reports whether the pinned core is approved for distribution.
+While security/runtime acceptance is pending, `policyReady:false` and
+`updateAvailable:false` are returned without fetching upstream release metadata.
+`updateCore` then fails with code `update_not_approved`. The historical version
+shown in the example is currently blocked; development builds must not deliver it.
+
+Legacy hosts report `current` and upstream `latest` without `approved` and
+`policyReady`. Settings display those versions as installed and upstream.
+The update button requires `policyReady: true`, `updateAvailable: true` and a
+valid `approved` version distinct from the installed one.
 
 ### `updateCore`
-Останавливает ядро, скачивает свежий релиз и атомарно заменяет `sing-box.exe`
-(старый файл откладывается в `.bak` и возвращается при неудаче). Смена мажорной
-версии отклоняется — она приезжает только с обновлением самого MagicProxy.
-Параллельный второй запрос получает ошибку. Выполняется в горутине.
+Скачивает только одобренный официальный архив с проверкой SHA-256, размера,
+единственного PE AMD64 executable и точной версии. Проверяет конфиг и пробный
+SOCKS start отдельным процессом; сохраняет старый binary до успешного пробного
+старта после замены. При отказе возвращает старый файл; при ошибке rollback
+сообщает путь сохранённой резервной копии. Второй update получает update_busy.
+Хост ограничивает операцию 12 минутами; клиент ждёт terminal result до 15 минут.
+При ON worker сохраняет настройку прокси без DIRECT fallback и WebRTC-защиту;
+после операции восстанавливает актуальное намерение и выбранный профиль.
 → `result: { "updated": true, "version": "1.13.16" }`
+
+### `cancelUpdate`
+Отменяет текущую host-scoped операцию; `result: { "cancelled": true }` подтверждает
+запрос отмены, а terminal ответ исходного update подтверждает завершение/rollback.
+User OFF снимает proxy сразу и ждёт этот terminal результат перед остановкой host.
+EOF native messaging отменяет операцию и дожидается её перед cleanup.
+
+`start` подтверждается после `check`, отсутствия early exit и SOCKS readiness
+локального входа (deadline 5s). Это не проверка связи с внешним сервером.
+`version` (5s), `check` (10s) и WireGuard DNS lookup (5s) имеют отдельные бюджеты;
+блокирующие команды не занимают единственный цикл чтения ping/status.
 
 ## Схема нормализованного профиля
 
@@ -97,7 +139,7 @@
   "socksVersion": "5",     // socks: "5" (по умолчанию) | "4" | "4a"
   "privateKey": "…",       // ssh (PEM-ключ, альтернатива паролю)
   "hostKey": "…",          // ssh, ОБЯЗАТЕЛЕН: строка "ssh-ed25519 AAAA…" из
-                           // ssh-keyscan; без него хост отказывает запуску
+                           // независимо сверенного с владельцем ключа; ssh-keyscan сам по себе не доверие
                            // (иначе MITM забирает пароль)
 
   // --- TLS ---

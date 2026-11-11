@@ -1,3 +1,4 @@
+import {humanError} from '../lib/errors.js';
 import { listProfiles, getActiveProfileId } from "../lib/profiles.js";
 import { STORAGE_KEYS } from "../common/constants.js";
 import { t, localizeDom } from "../lib/i18n.js";
@@ -7,6 +8,8 @@ const el = {
   hostBanner: document.getElementById("hostBanner"),
   profileSelect: document.getElementById("profileSelect"),
   toggleBtn: document.getElementById("toggleBtn"),
+  toggleLabel: document.getElementById("toggleLabel"),
+  connectionState: document.getElementById("connectionState"),
   statusLine: document.getElementById("statusLine"),
   logView: document.getElementById("logView"),
   optionsLink: document.getElementById("optionsLink"),
@@ -15,20 +18,6 @@ const el = {
 // Known native-messaging and host failures arrive as English technical text
 // (Chrome's own errors plus the Go host's messages). The user reads them in
 // their UI language instead.
-function humanError(msg = "") {
-  // Must stay narrow: a bare /not found/ also matches the core's own
-  // "sing-box binary not found near …", which would tell a user whose host IS
-  // installed that it is not — contradicting the banner right above it.
-  if (/native messaging host not found/i.test(msg)) return t("errHostMissing");
-  if (/sing-box binary not found/i.test(msg)) return t("errCoreMissing");
-  if (/disconnected|Native host has exited/i.test(msg)) return t("errHostDied");
-  if (/Access to the specified native messaging host is forbidden/i.test(msg))
-    return t("errHostForbidden");
-  // Хостовая проверка ключа SSH (см. config.go) — сообщение стабильное, по нему
-  // и ловим.
-  if (/ssh: hostKey is not set/i.test(msg)) return t("errSshHostKey");
-  return msg;
-}
 
 function send(cmd, extra = {}) {
   return new Promise((resolve) => {
@@ -45,6 +34,14 @@ let busy = false;
 // Host health gates the toggle: without a working core, turning the proxy "on"
 // can only fail, and it used to fail by printing a raw English exception.
 let hostReady = false;
+let hostChecked = false;
+
+function renderToggle() {
+  el.toggleLabel.textContent = desiredOn ? t("toggleOn") : t("toggleOff");
+  el.toggleBtn.className = desiredOn ? "toggle toggle--on" : "toggle toggle--off";
+  el.toggleBtn.setAttribute("aria-pressed", String(desiredOn));
+  document.body.classList.toggle("is-on", desiredOn);
+}
 
 function openOnboarding() {
   chrome.tabs.create({ url: chrome.runtime.getURL("src/onboarding/onboarding.html") });
@@ -61,21 +58,22 @@ async function refreshHostStatus() {
   // antivirus-quarantine case). Treating "unknown" as healthy showed a green pill
   // AND hid the banner — the only permanent link to the screen written for it.
   hostReady = !!(resp.ok && core && core !== "unavailable" && core !== "unknown");
+  hostChecked = true;
+  el.hostStatus.dataset.ready = String(hostReady);
 
   if (hostReady) {
-    el.hostStatus.textContent = `host ${resp.data.host}`;
-    el.hostStatus.className = "pill pill--ok";
-    el.hostStatus.title = `sing-box ${core}`;
+    el.hostStatus.textContent = t("popupHostReady");
+    el.hostStatus.title = `host ${resp.data.host} · sing-box ${core}`;
     el.hostBanner.classList.add("hidden");
   } else {
-    el.hostStatus.textContent = "host ✗";
-    el.hostStatus.className = "pill pill--err";
-    el.hostStatus.title = resp.error || t("hostUnavailable");
+    el.hostStatus.textContent = t("popupHostMissing");
+    el.hostStatus.title = resp.error ? humanError(resp.error) : t("hostUnavailable");
     el.hostBanner.textContent = resp.ok
       ? t("bannerCoreBroken")
       : t("bannerHostMissing");
     el.hostBanner.classList.remove("hidden");
   }
+  applyToggleAvailability();
 }
 
 async function loadProfiles() {
@@ -89,7 +87,7 @@ async function loadProfiles() {
     opt.textContent = t("noProfiles");
     opt.value = "";
     el.profileSelect.appendChild(opt);
-    el.toggleBtn.disabled = true;
+    applyToggleAvailability();
     return;
   }
   for (const p of profiles) {
@@ -118,12 +116,26 @@ function applyToggleAvailability() {
 }
 
 function renderState(s) {
+  el.statusLine.title = "";
   desiredOn = !!s.on;
-  el.toggleBtn.textContent = desiredOn ? t("toggleOn") : t("toggleOff");
-  el.toggleBtn.className = desiredOn ? "toggle toggle--on" : "toggle toggle--off";
+  const updating = !!s.updating;
+  renderToggle();
+  const failed = !!(s.retryRequired || s.lastError || (hostChecked && !hostReady));
+  document.body.classList.toggle("is-error", failed && !updating);
+  el.connectionState.textContent = updating ? t("popupUpdating")
+    : failed ? t("popupConnectionError")
+    : desiredOn && s.running ? t("popupStateOn")
+    : desiredOn ? t("statusHealing")
+    : !el.profileSelect.value ? t("popupEmpty") : t("popupStateOff");
   // Intent just changed, so the off-switch exemption may now apply.
   applyToggleAvailability();
-  if (s.lastError) {
+  if (s.updating) {
+    el.statusLine.textContent = t(desiredOn ? 'statusUpdating' : 'popupUpdateOff');
+    el.statusLine.className = 'status';
+  } else if (s.retryRequired) {
+    el.statusLine.textContent = t('statusRetryRequired');
+    el.statusLine.className = 'status status--err';
+  } else if (s.lastError) {
     el.statusLine.textContent = t("errPrefix", [humanError(s.lastError)]);
     el.statusLine.className = "status status--err";
   } else if (desiredOn && s.running) {
@@ -133,8 +145,15 @@ function renderState(s) {
     const hhmmss = [Math.floor(u / 3600), Math.floor((u % 3600) / 60), u % 60]
       .map((n) => String(n).padStart(2, "0"))
       .join(":");
-    el.statusLine.textContent = t("statusActive", [String(s.port), hhmmss]);
-    el.statusLine.className = "status status--on";
+    const check = s.connectionCheck;
+    const connection = check?.ip
+      ? t("connectionCheckOk", [String(check.latencyMs), check.ip])
+      : check?.code ? humanError(check) : t("statusConnectionUnverified");
+    const lines = [t("statusActive", [String(s.port), hhmmss]), connection];
+    if (!s.webrtcGuarded) lines.push(t("warnWebrtcForeign"));
+    el.statusLine.textContent = lines.join("\n");
+    el.statusLine.title = check?.checkedAt ? new Date(check.checkedAt).toLocaleTimeString() : "";
+    el.statusLine.className = s.webrtcGuarded && !check?.code ? "status status--on" : "status status--warn";
   } else if (s.healing) {
     el.statusLine.textContent = t("statusHealing");
     el.statusLine.className = "status";
@@ -143,15 +162,30 @@ function renderState(s) {
     // нельзя: без этой строки попап писал бы «Выключено», пока браузер не работает.
     el.statusLine.textContent = t("statusOffForeign");
     el.statusLine.className = "status status--warn";
+  } else if (hostChecked && !hostReady) {
+    el.statusLine.textContent = t("popupHostHelp");
+    el.statusLine.className = "status status--err";
+  } else if (!el.profileSelect.value) {
+    el.statusLine.textContent = t("popupEmptyHelp");
+    el.statusLine.className = "status";
   } else {
-    el.statusLine.textContent = t("statusOff");
+    el.statusLine.textContent = t("popupOffHelp");
     el.statusLine.className = "status status--off";
   }
 }
 
 async function refreshState() {
+  if (busy) return;
   const resp = await send("state");
+  if (busy) return;
   if (resp.ok) renderState(resp.data);
+  else {
+    document.body.classList.add("is-error");
+    el.connectionState.textContent = t("popupConnectionError");
+    el.statusLine.textContent = t("errPrefix", [humanError(resp.error)]);
+    el.statusLine.className = "status status--err";
+    applyToggleAvailability();
+  }
 }
 
 async function refreshLogs() {
@@ -169,6 +203,7 @@ async function refreshLogs() {
 // и прежний сервер оставался рабочим до цикла «выключить — включить».
 el.profileSelect.addEventListener("change", async () => {
   if (busy) return;
+  const restoreFocus = document.activeElement === el.profileSelect;
   const id = el.profileSelect.value || null;
   const wasOn = desiredOn;
   busy = true;
@@ -187,10 +222,12 @@ el.profileSelect.addEventListener("change", async () => {
   }
   await refreshState();
   if (wasOn) await refreshLogs();
+  if (restoreFocus && document.activeElement === document.body) el.profileSelect.focus();
 });
 
 el.toggleBtn.addEventListener("click", async () => {
   if (busy) return;
+  const restoreFocus = document.activeElement === el.toggleBtn;
   busy = true;
   el.toggleBtn.disabled = true;
   // Пока запрос в полёте, список профилей заблокирован: иначе выбор уедет вперёд
@@ -210,6 +247,9 @@ el.toggleBtn.addEventListener("click", async () => {
   }
   await refreshState();
   await refreshLogs();
+  if (restoreFocus && !el.toggleBtn.disabled && document.activeElement === document.body) {
+    el.toggleBtn.focus();
+  }
 });
 
 el.optionsLink.addEventListener("click", (e) => {
@@ -231,8 +271,8 @@ el.hostStatus.addEventListener("click", () => {
   // button would otherwise read "Включить" to a user who is already ON.
   const d = await chrome.storage.local.get(STORAGE_KEYS.DESIRED);
   desiredOn = !!(d[STORAGE_KEYS.DESIRED] && d[STORAGE_KEYS.DESIRED].on);
-  el.toggleBtn.textContent = desiredOn ? t("toggleOn") : t("toggleOff");
-  el.toggleBtn.className = desiredOn ? "toggle toggle--on" : "toggle toggle--off";
+  renderToggle();
+  el.connectionState.textContent = desiredOn ? t("statusCheckingConn") : t("popupStateOff");
   // Строка состояния тоже обязана отражать намерение сразу. Раньше чинилась только
   // надпись на кнопке, а строка держала разметочное «Выключено» до конца опроса
   // хоста — а это круг Native Messaging на разбуженном воркере. Включённый
@@ -254,8 +294,19 @@ el.hostStatus.addEventListener("click", () => {
     if (logsPanel.open) refreshLogs();
   });
   if (logsPanel.open) await refreshLogs();
-  setInterval(() => {
-    refreshState();
+  let refreshing = false;
+  let polls = 0;
+  setInterval(async () => {
+    if (refreshing || busy) return;
+    refreshing = true;
+    try {
+      // Refresh local readiness too: losing or installing the component must
+      // change the banner and enable gate without closing the popup.
+      if (++polls % 5 === 0) await refreshHostStatus();
+      await refreshState();
+    } finally {
+      refreshing = false;
+    }
     if (desiredOn && logsPanel.open) refreshLogs();
   }, 2000);
 })();
