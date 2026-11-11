@@ -8,6 +8,11 @@
 
 **Один профиль браузера через твой сервер. Остальное как было.**
 
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/MagicMaxLabs/MagicProxy)](https://github.com/MagicMaxLabs/MagicProxy/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/MagicMaxLabs/MagicProxy/total)](https://github.com/MagicMaxLabs/MagicProxy/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/MagicMaxLabs/MagicProxy/release.yml)](https://github.com/MagicMaxLabs/MagicProxy/actions)
+
 [**Скачать для Windows**](https://github.com/MagicMaxLabs/MagicProxy/releases/latest) · [**Расширение для браузера**](https://chromewebstore.google.com/detail/gpkpglcfdlodjbabgjackonmfpemaomg)
 
 [Инструкция](docs/USER-GUIDE-RU.md) · [История изменений](docs/CHANGELOG.md) · [Сообщить о проблеме](https://github.com/MagicMaxLabs/MagicProxy/issues)
