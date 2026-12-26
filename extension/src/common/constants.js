@@ -22,7 +22,7 @@ export const NATIVE_HOST_NAME = "com.magicproxy.host";
 export const DOWNLOAD_MIRRORS = [
   {
     label: "GitHub",
-    url: "https://github.com/MagicMaxLabs/MagicProxy/releases/latest/download/MagicProxy-Setup.exe",
+    url: "https://github.com/MagicMaxLabs/MagicProxy/releases/download/v0.4.1/MagicProxy-Setup-0.4.1.exe",
   },
 ];
 
@@ -41,6 +41,8 @@ export const STORAGE_KEYS = {
   PROFILES: "profiles",
   ACTIVE_PROFILE_ID: "activeProfileId",
   AUTO_CONNECTION_CHECK: "autoConnectionCheck",
+  AUTO_GEO_ZONE: "autoGeoZone",
+  DEFAULT_ADAPTER: "defaultAdapter",
   ROUTING: "routing",
   SETTINGS: "settings",
   // coreProfileId нужен согласованию, а не интерфейсу: по нему видно, что живое

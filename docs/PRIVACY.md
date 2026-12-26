@@ -1,6 +1,6 @@
 # Privacy Policy — MagicProxy
 
-**Last updated: 11 November 2026**
+**Last updated: 26 December 2026**
 
 ## Short version
 
@@ -19,15 +19,23 @@ synced to your Google account, and it is sent only to the MagicProxy background
 component running on the same computer, which needs it to configure the networking
 core.
 
+**Subscription import.** When you import an HTTPS subscription link, the
+extension asks Chrome for access to that website. It sends a one-time request
+to the link you entered. The website receives the link, which may contain a
+subscription token, and ordinary request metadata. The request omits cookies
+and referrer data. MagicProxy saves the imported profiles locally. It does not
+store the subscription URL or refresh it in the background.
+
 **Network adapter selection.** The Windows component provides the names of active
-physical adapters to the extension. If you choose an adapter, its name is stored
-locally in that profile and included in profile exports.
+physical adapters to the extension. Automatic mode prefers active physical Ethernet for supported connections. Your explicit adapter choice is stored in this
+browser profile's extension settings. A choice for a specific connection is
+stored in that connection profile and included in its export.
 
 **Your on/off state, routing rules and runtime diagnostics.** Stored locally in
 the same way, including the latest status/error and automatic recovery state.
 
 **Diagnostic log lines produced by the networking core.** Kept in memory for display
-in the extension popup. Not written to disk by the extension, and not transmitted.
+in the extension settings. Not written to disk by the extension, and not transmitted.
 The core uses the `warn` log level, which avoids routine per-connection history.
 Warnings and errors can still contain destination hostnames, IP addresses and
 connection details. The extension keeps at most 200 log entries in worker memory.
@@ -41,6 +49,8 @@ crash can leave files behind. Later hosts remove old directories only when the
 owning process is no longer alive; uninstall does not wipe the shared temporary
 tree because another browser profile may still be using it.
 
+The host reports local transfer totals and elapsed time for the current core session. The popup calculates rates from consecutive samples. MagicProxy does not send these counters to the developers.
+
 ## What is never collected
 
 MagicProxy does not inspect page contents, cookies or form data, and does not
@@ -48,34 +58,50 @@ automatically transmit browsing history, analytics or crash reports to its
 developers. Proxying necessarily processes destinations, and diagnostic error
 lines can include destination information as described above.
 
-The extension declares **no host permissions** and injects no scripts into web
-pages. Its permissions are limited to `proxy`, `privacy`, `storage`,
-`nativeMessaging` and `alarms`. The `privacy` permission is used for exactly one
-thing: while the proxy is on, the profile's WebRTC policy is set to
-`disable_non_proxied_udp` so WebRTC cannot leak your real IP address around the
-tunnel; the policy is removed when the proxy is switched off. No data is read
-through this API.
+The extension declares **no required host permissions** or content scripts.
+For subscription import, it requests optional access only to the HTTPS host
+entered by the user. Chrome can retain that permission for future imports.
+Its required permissions are `activeTab`, `proxy`, `privacy`, `storage`,
+`nativeMessaging` and `alarms`. When you open the toolbar popup, it uses
+`activeTab` to read the current site's hostname for quick routing rules.
+The popup stores only the hostname and chosen route when you add a rule,
+in local extension storage. It does not save the full URL or send it to the
+Windows component or the developers. The extension changes the browser's WebRTC policy through the
+`privacy` API. While the proxy is on it requests `disable_non_proxied_udp`.
+When the proxy is switched off it clears the setting it applied.
+
+The optional time-zone trial uses a local Chrome DevTools connection approved
+by the user in Chrome. The Windows component uses target metadata to locate
+the test tab and scope the time-zone setting. It reads the effective time zone
+and offset in the test tab before opening BrowserScan. BrowserScan receives
+ordinary page request metadata according to the browser's routing settings.
+The extension remembers locally whether to preselect a zone on a manual
+environment check. This preference does not start a DevTools connection.
+The address pasted for comparison stays in the diagnostics page. The IPv4 and
+IPv6 links open ipify in separate tabs using the browser's routing rules.
 
 ## Network connections the software makes by design
 
 1. **To the proxy server you configure.** That server carries your traffic and sees
    your IP address and your destinations. We have no relationship with it — choose a
    server you trust.
-2. **To DNS resolvers.** The operating system resolves the proxy server's hostname
-   before the tunnel exists; a WireGuard peer hostname is also resolved during
-   configuration. Destination DNS handled by the core is configured to use the
-   resolver through the proxy (`1.1.1.1` by default, or the configured address).
-   Direct routing exceptions and traffic outside the selected browser profile
-   retain their ordinary DNS behaviour.
+2. **To DNS resolvers.** The operating system resolves the proxy server name before connecting.
+   VLESS and SOCKS5 forward destination hostnames to the proxy. The RemoteDNS
+   setting applies only to WireGuard. Direct routes use ordinary DNS settings.
 3. **To GitHub and its release delivery hosts**, when you open a download link
    for the companion application. These services see your IP and ordinary
    request metadata. The Windows installer and portable archive include the
    core. This release disables in-app core downloads and update checks.
-4. **To ipify** (`api64.ipify.org`) when checking a saved connection or, if you enable automatic checks, periodically
-   while the proxy is running. The fixed HTTPS request goes through the proxy
+4. **To ipify** (`api64.ipify.org`) when checking a saved connection, when the open popup needs a fresh result for the active connection, or periodically while the proxy is running unless you disable background checks. These checks are on by default and run about every two minutes while connected.
+   The fixed HTTPS request goes through the proxy
    being checked. ipify sees the exit IP and ordinary request metadata. The exit
    IP, elapsed time and outcome are retained in extension memory.
-5. **To pages you open explicitly**, such as the extension store, documentation
+5. **To ipwho.is** when you run the environment check. The Windows component
+   sends the exit IP from ipify through the same active proxy to estimate its
+   time zone. The service receives the queried IP and ordinary request
+   metadata. The result is displayed locally. Periodic connection checks
+   use ipify only.
+6. **To pages you open explicitly**, such as the extension store, documentation
    and support links. Their own privacy policies apply.
 
 Technical update pauses keep the proxy setting and WebRTC restriction while ON;

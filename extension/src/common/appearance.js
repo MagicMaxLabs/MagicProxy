@@ -1,7 +1,8 @@
 // Appearance belongs to this extension profile, independently of server settings.
 const THEME_KEY = "appearanceTheme";
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
-let preference = "system";
+const DEFAULT_THEME = "dark";
+let preference = DEFAULT_THEME;
 
 function applyTheme() {
   const theme = preference === "system"
@@ -13,7 +14,7 @@ function applyTheme() {
 }
 
 function readPreference(value) {
-  preference = value === "dark" || value === "light" ? value : "system";
+  preference = ["dark", "light", "system"].includes(value) ? value : DEFAULT_THEME;
   applyTheme();
 }
 

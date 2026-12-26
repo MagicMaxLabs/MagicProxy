@@ -19,6 +19,9 @@
   "src/common/constants.js",
   "src/common/pages.css",
   "src/common/palette.css",
+  "src/common/ui.js",
+  "src/environment/environment.html",
+  "src/environment/environment.js",
   "src/lib/badge.js",
   "src/lib/errors.js",
   "src/lib/i18n.js",
@@ -26,14 +29,17 @@
   "src/lib/parse.js",
   "src/lib/profiles.js",
   "src/lib/proxy.js",
+  "src/lib/subscription.js",
   "src/lib/schema.js",
   "src/onboarding/onboarding.css",
   "src/onboarding/onboarding.html",
   "src/onboarding/onboarding.js",
+  "src/options/editor.js",
   "src/options/options.css",
   "src/options/options.html",
   "src/options/options.js",
   "src/popup/popup.css",
   "src/popup/popup.html",
-  "src/popup/popup.js"
+  "src/popup/popup.js",
+  "src/popup/traffic.js"
 ]

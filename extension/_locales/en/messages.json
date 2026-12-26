@@ -1,4 +1,28 @@
 {
+  "clockWarning": { "message": "Time zone stopped" },
+  "clockRetry": { "message": "Retry for" },
+  "clockDismiss": { "message": "Dismiss" },
+  "environmentTrialTimeout": {
+    "message": "Chrome took too long to respond. Time zone adjustment stopped. Reload open pages after retrying."
+  },
+  "environmentGeoAuto": {"message":"Select the time zone by IP on each environment check"},
+  "environmentZoneSearch": {"message":"Search by name, e.g. Tokyo or New York"},
+  "environmentZoneEmpty": {"message":"No matches. Try a different name."},
+  "environmentTrialMatchesIp": {"message":"The zone confirmed by the test tab at startup matches the current IP estimate."},
+  "environmentTrialDiffersIp": {"message":"The zone confirmed by the test tab at startup differs from the current IP estimate."},
+  "environmentCompareIp": {"message":"Compare the tab IP with the proxy exit IP"},
+  "environmentCompareIpHint": {"message":"Open ipify above and paste the address here for a local comparison. You can also check IPv4 and IPv6 separately. Browser routing rules apply to these links."},
+  "environmentTabIp": {"message":"IP from the ipify tab"},
+  "environmentIpInvalid": {"message":"Enter just the IPv4 or IPv6 address."},
+  "environmentIpFirst": {"message":"Run the environment check first."},
+  "environmentIpMatch": {"message":"The addresses match for this request."},
+  "environmentIpFamilies": {"message":"One address is IPv4 and the other is IPv6. Compare addresses of the same family."},
+  "environmentIpMismatch": {"message":"The addresses differ. Check the rules for ipify and whether the exit IP has changed."},
+  "environmentRtcGuarded": {"message":"The browser restricts non-proxied UDP for WebRTC."},
+  "environmentRtcOpen": {"message":"WebRTC policy may allow UDP outside the proxy. The local check cannot determine the public IP."},
+  "reloadAdapters": {"message":"Refresh list"},
+  "adapterListEmpty": {"message":"The companion returned no adapters. Check your connection and refresh the list."},
+  "adapterVersionWarning": {"message":"Version mismatch. Windows companion $HOST$, extension $EXT$. Install both from the same kit and reload the extension.","placeholders":{"host":{"content":"$1"},"ext":{"content":"$2"}}},
   "extName": {
     "message": "MagicProxy — per-profile proxy for your own server"
   },
@@ -21,7 +45,7 @@
     "message": "WebRTC: another extension controls the policy — your real IP may be visible to sites"
   },
   "tunHint": {
-    "message": "MagicProxy: active TUN adapter detected ($ADAPTERS$). Another proxy client is capturing all system traffic, including our connection to your server — double proxying breaks the handshake. Switch that client to plain proxy mode or add your server's address to its bypass list.",
+    "message": "MagicProxy: active TUN adapter detected ($ADAPTERS$). The handshake failed. This adapter may affect the route to your proxy server. Check your selected adapter and VPN routing rules.",
     "placeholders": {
       "adapters": {
         "content": "$1"
@@ -55,25 +79,13 @@
   "statusCheckingConn": {
     "message": "Checking the connection…"
   },
-  "statusActive": {
-    "message": "Active · 127.0.0.1:$PORT$ · $UPTIME$",
-    "placeholders": {
-      "port": {
-        "content": "$1"
-      },
-      "uptime": {
-        "content": "$2"
-      }
-    }
-  },
+  "popupExitIpLabel": { "message": "Exit IP" },
+  "popupUptimeLabel": { "message": "Connection time" },
   "statusHealing": {
     "message": "Restoring the connection…"
   },
   "statusOffForeign": {
     "message": "Off. Another extension holds this profile's proxy"
-  },
-  "statusOff": {
-    "message": "Off"
   },
   "statusSwitching": {
     "message": "Switching profile…"
@@ -117,19 +129,45 @@
     "message": "Background component refuses connections from this extension"
   },
   "errSshHostKey": {
-    "message": "SSH: hostKey is not set. Run “ssh-keyscan -t ed25519 <server>” and paste the “ssh-ed25519 AAAA…” line into the profile's hostKey field"
+    "message": "Get the SSH server's public host key from its operator through a trusted channel. Enter it in the SSH profile's hostKey field or URL-encode it in the link's hostKey parameter."
   },
   "importTitle": {
     "message": "Import"
   },
   "importHint": {
-    "message": "Paste one or more links (vless://, vmess://, trojan://, ss://, hysteria2://, tuic://) — one per line — or a base64 subscription."
+    "message": "Paste a server or subscription link, a server list or exported JSON."
   },
   "importBtn": {
     "message": "Import"
   },
-  "importSubscriptionUrl": {
-    "message": "This is a subscription link. Fetching subscriptions by URL is not supported yet — open it in the browser and paste its contents here."
+  "subscriptionPermission": {
+    "message": "Allow access to the subscription site to import it."
+  },
+  "subscriptionHttpsRequired": {
+    "message": "Use an HTTPS subscription link, or import the subscription text."
+  },
+  "subscriptionUnavailable": {
+    "message": "Could not connect to the subscription site. Check the link and connection."
+  },
+  "subscriptionTimeout": {
+    "message": "The subscription site did not respond in time."
+  },
+  "subscriptionRedirect": {
+    "message": "The link redirects. Paste the final HTTPS link or the subscription text."
+  },
+  "subscriptionFormat": {
+    "message": "The site did not return a list of server links or Base64 subscription text."
+  },
+  "subscriptionTooLarge": {
+    "message": "The subscription is too large to import."
+  },
+  "subscriptionHttpError": {
+    "message": "The subscription site returned HTTP $STATUS$.",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
   },
   "importedCount": {
     "message": "Imported: $N$",
@@ -145,6 +183,13 @@
       "n": {
         "content": "$1"
       }
+    }
+  },
+  "importErrorLine": {
+    "message": "Line $ROW$: $REASON$",
+    "placeholders": {
+      "row": { "content": "$1" },
+      "reason": { "content": "$2" }
     }
   },
   "importedErrors": {
@@ -216,22 +261,66 @@
     "message": "Routing"
   },
   "routingModeLabel": {
-    "message": "Mode"
+    "message": "Default route"
   },
   "routingModeAll": {
-    "message": "All traffic through the proxy"
+    "message": "Proxy with exceptions"
   },
   "routingModeRules": {
-    "message": "By rules (PAC)"
+    "message": "By domain list"
   },
   "proxyDomainsLabel": {
-    "message": "Proxy only these domains (one per line; empty = everything except the direct list):"
+    "message": "Proxy only these domains. Leave empty to proxy all except exclusions."
   },
   "directDomainsLabel": {
-    "message": "Always direct, in either mode (bypass):"
+    "message": "Direct in both modes"
   },
   "saveRoutingBtn": {
     "message": "Save routing"
+  },
+  "popupSiteRule": {
+    "message": "Rule for $HOST$",
+    "placeholders": { "host": { "content": "$1" } }
+  },
+  "popupBack": { "message": "Back" },
+  "siteRouteDirect": {
+    "message": "Direct"
+  },
+  "siteRouteProxy": {
+    "message": "Via proxy"
+  },
+  "siteRouteApplied": {
+    "message": "Rule applied. Reload the page to use it."
+  },
+  "siteRouteSaved": {
+    "message": "Rule saved. It will apply when the proxy is on."
+  },
+  "siteRouteTabChanged": {
+    "message": "The active site changed. Open MagicProxy again."
+  },
+  "siteRouteInvalid": {
+    "message": "This site cannot be used in a quick rule."
+  },
+  "siteRoutesLegacyBypass": {
+    "message": "Site rules in the default mode require exclusions without ports or network ranges. Check routing."
+  },
+  "siteRoutesEmpty": { "message": "No site rules yet." },
+  "siteRoutesTitle": {
+    "message": "Site rules"
+  },
+  "siteRouteRemove": {
+    "message": "Remove"
+  },
+  "siteRouteRemoveHost": {
+    "message": "Remove the rule for $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteRouteRemoved": {
+    "message": "Site rule removed."
   },
   "routingSaved": {
     "message": "Saved ✓ — while the proxy is on, the rules apply within half a minute"
@@ -240,7 +329,7 @@
     "message": "Core updates"
   },
   "updatesHint": {
-    "message": "The sing-box core handles every protocol. Keep it fresh."
+    "message": "MagicCore updates with the Windows companion."
   },
   "checkUpdateBtn": {
     "message": "Check for updates"
@@ -285,13 +374,13 @@
     "message": "Data"
   },
   "dataStored": {
-    "message": "<strong>Stored in this browser profile.</strong> Server profiles with their connection credentials — UUIDs, passwords, keys — routing rules and the on/off state. Everything lives in the extension's local storage, is not synced and is never sent anywhere: the project has no servers."
+    "message": "<strong>This browser profile</strong> stores server profiles, credentials, routing rules and switch state. They are not synced across devices."
   },
   "dataPassed": {
-    "message": "<strong>Passed to the background component</strong> on your own computer: start and stop commands, the selected server's configuration and status replies. Browsing history, page addresses and page contents are never passed to it."
+    "message": "<strong>The local Windows component</strong> receives the chosen configuration and control commands. The extension reads the current tab domain for site rules."
   },
   "dataNever": {
-    "message": "<strong>Not collected at all:</strong> no accounts, no telemetry, no analytics. The extension requests no access to websites and injects nothing into pages."
+    "message": "No account is required. The extension does not collect telemetry or inject scripts into pages."
   },
   "dataMoreLead": {
     "message": "More: "
@@ -312,7 +401,7 @@
     "message": "Edit profile"
   },
   "editorTemplateLabel": {
-    "message": "Template"
+    "message": "Protocol template"
   },
   "editorTemplatePlaceholder": {
     "message": "— insert a type template —"
@@ -341,7 +430,7 @@
     "message": "Config is valid ✓"
   },
   "configInvalid": {
-    "message": "invalid config"
+    "message": "The core rejected these connection settings."
   },
   "obTitle": {
     "message": "MagicProxy — setup"
@@ -353,7 +442,7 @@
     "message": "Everything is installed"
   },
   "obHostInfo": {
-    "message": "Component $HOST$, core $CORE$",
+    "message": "Host $HOST$ · core $CORE$",
     "placeholders": {
       "host": {
         "content": "$1"
@@ -418,16 +507,13 @@
     "message": "The background component is there, but the networking core won't start"
   },
   "obCoreBody1": {
-    "message": "Most often it is an antivirus: proxy tools trip its heuristics and <code>sing-box.exe</code> goes to quarantine. The file is installed — nothing needs to be downloaded."
+    "message": "Check that <code>magicproxy-core.exe</code> and the Windows companion come from the same package."
   },
   "obCoreBody2": {
-    "message": "Check the antivirus quarantine and add the MagicProxy folder to its exclusions, then press “Check again”. If that does not help — reinstall."
+    "message": "Reinstall MagicProxy from a verified release and check again."
   },
   "obEmptyLink": {
     "message": "Paste your server link."
-  },
-  "obSubscriptionLink": {
-    "message": "That looks like a subscription link, not a server link. Open the settings — subscription import lives there."
   },
   "obParseFail": {
     "message": "Could not parse the link: $ERR$",
@@ -485,16 +571,13 @@
     }
   },
   "statusUpdating": {
-    "message": "Updating core; browsing is blocked until it finishes. OFF cancels the operation."
+    "message": "Updating. Traffic is blocked. Turning off cancels the update."
   },
   "statusRetryRequired": {
-    "message": "Automatic recovery stopped after repeated failures. Switch OFF, then ON to retry."
-  },
-  "statusConnectionUnverified": {
-    "message": "Waiting for a connection check."
+    "message": "Automatic recovery stopped. Try connecting again."
   },
   "errInvalidProfile": {
-    "message": "The profile has invalid or missing fields. Check its values."
+    "message": "Check the missing or invalid profile fields."
   },
   "errCoreStart": {
     "message": "The core could not start. See the diagnostic logs."
@@ -506,7 +589,7 @@
     "message": "The helper could not complete the operation. See the diagnostic logs."
   },
   "errCorePolicyPending": {
-    "message": "Core updates are paused until a security-reviewed build passes acceptance."
+    "message": "This release updates the core with the Windows companion. Run the installer from a newer MagicProxy release."
   },
   "themeLabel": {
     "message": "Theme"
@@ -520,9 +603,6 @@
   "themeDark": {
     "message": "Dark"
   },
-  "popupScope": {
-    "message": "Only this browser profile"
-  },
   "popupConnection": {
     "message": "Connection"
   },
@@ -535,6 +615,26 @@
   "popupConnectionError": {
     "message": "Connection error"
   },
+  "popupSettings": { "message": "Settings" },
+  "diagnosticLogs": { "message": "Diagnostic logs" },
+  "diagnosticLogsEmpty": { "message": "No log entries yet." },
+  "popupServerChecked": { "message": "Connected" },
+  "popupServerCheckFailed": { "message": "Connection check failed" },
+  "byteUnit": {"message":"B"},
+  "kibUnit": {"message":"KiB"},
+  "mibUnit": {"message":"MiB"},
+  "gibUnit": {"message":"GiB"},
+  "tibUnit": {"message":"TiB"},
+  "trafficDownload": { "message": "Download" },
+  "trafficUpload": { "message": "Upload" },
+  "trafficRateUnit": {
+    "message": "$UNIT$/s",
+    "placeholders": { "unit": { "content": "$1" } }
+  },
+  "trafficSessionTotal": {
+    "message": "Session $TOTAL$",
+    "placeholders": { "total": { "content": "$1" } }
+  },
   "popupStateOn": {
     "message": "Proxy on"
   },
@@ -545,7 +645,7 @@
     "message": "No connections"
   },
   "popupEmptyHelp": {
-    "message": "Add a connection in profiles and settings."
+    "message": "Add your first server using a link or import a subscription."
   },
   "popupOffHelp": {
     "message": "The selected server applies only to this browser profile."
@@ -576,11 +676,11 @@
   "connectionCheckColumn": {
     "message": "Connection"
   },
-  "autoConnectionCheckLabel": { "message": "Automatically check the active connection" },
-  "autoConnectionCheckHint": { "message": "While the proxy is on, MagicProxy checks api64.ipify.org about every two minutes through your proxy. The service sees the proxy exit IP and request metadata." },
+  "autoConnectionCheckLabel": { "message": "Check the active connection in the background" },
+  "autoConnectionCheckHint": { "message": "On by default. While the proxy is on, background checks run every two minutes. Opening the extension refreshes stale results. api64.ipify.org sees the proxy IP and request metadata." },
   "errCheckPreference": { "message": "Could not load or save the automatic check setting." },
   "connectionCheckHint": {
-    "message": "Checks open api64.ipify.org through the selected proxy. The active connection is checked every 2 minutes."
+    "message": "Checks open api64.ipify.org through the selected proxy. The popup checks the active connection when there is no recent result."
   },
   "connectionCheckPending": {
     "message": "Not checked yet"
@@ -624,6 +724,16 @@
   "probeChanged": {
     "message": "The connection changed. Run the check again."
   },
+  "probeTcpTimeout": { "message": "The TCP connection to the server timed out." },
+  "probeTcpFailed": { "message": "Could not open a TCP connection to the server." },
+  "probeRealityHandshake": { "message": "The REALITY handshake failed." },
+  "probeRealityAuth": { "message": "REALITY authentication failed." },
+  "probeTlsFailed": { "message": "Could not establish TLS with the server." },
+  "probeTimeout": { "message": "The request timed out." },
+  "probeAuthFailed": { "message": "The server rejected the credentials." },
+  "probeProtocol": { "message": "Proxy protocol error." },
+  "probeUdp": { "message": "This connection does not support UDP." },
+  "probeSsClosed": { "message": "The Shadowsocks server closed the connection before replying." },
   "probeFailed": {
     "message": "Could not reach ipify through the proxy."
   },
@@ -643,15 +753,21 @@
     "message": "Could not start a temporary core for this check."
   },
   "adapterLabel": { "message": "Network adapter" },
+  "adapterInherit": { "message": "Use the default adapter" },
+  "defaultAdapterLabel": { "message": "Default network adapter" },
+  "adapterAutomatic": { "message": "Auto" },
+  "defaultAdapterHint": { "message": "Auto selects an active Ethernet adapter. It uses the system route if Ethernet is unavailable or the profile uses QUIC, WireGuard or ShadowTLS. Individual profiles can override this setting." },
+  "saveDefaultAdapter": { "message": "Save adapter" },
+  "defaultAdapterSaved": { "message": "Default adapter saved." },
   "adapterSystem": { "message": "System route" },
   "adapterSaved": {
     "message": "$name$ (saved)",
     "placeholders": { "name": { "content": "$1" } }
   },
-  "adapterHint": { "message": "Adapter used to connect to this profile’s server." },
+  "adapterHint": { "message": "Adapter used to connect to this profile’s server. Use the system route for QUIC, WireGuard and ShadowTLS." },
   "adapterListFailed": { "message": "Could not load network adapters. Check the companion app version." },
   "adapterUnavailable": { "message": "The selected network adapter is unavailable." },
-  "adapterUnsupported": { "message": "Update the MagicProxy companion app to select a network adapter." },
+  "adapterUnsupported": { "message": "This connection requires the system route." },
   "probeUnsupported": {
     "message": "Update the MagicProxy background component to run network checks."
   },
@@ -659,7 +775,7 @@
     "message": "Stop the active WireGuard connection before testing a different WireGuard profile."
   },
   "dataConnectionCheck": {
-    "message": "<strong>Connection checks.</strong> The local component sends an HTTPS request to api64.ipify.org through the proxy being checked. The service sees the exit IP and request metadata. Results are kept in extension memory."
+    "message": "<strong>Connection checks.</strong> api64.ipify.org receives the exit IP and request metadata. Environment checks also send the exit IP to ipwho.is to estimate the time zone."
   },
   "updInstalledVersion": {
     "message": "Installed version: $VERSION$.",
@@ -685,5 +801,286 @@
   },
   "updLegacyComponent": {
     "message": "Updating the core requires a newer background component."
-  }
+  },
+  "environmentTitle": {
+    "message": "Environment check"
+  },
+  "environmentOpen": {
+    "message": "Open IP, time, and WebRTC checks"
+  },
+  "environmentIp": {
+    "message": "Connection exit IP"
+  },
+  "environmentIpHint": {
+    "message": "MagicProxy probes ipify through the active connection in the local core. Browser routing rules may send individual sites through a different route."
+  },
+  "environmentBrowserIp": {
+    "message": "See this browser tab's IP on ipify"
+  },
+  "environmentClock": {
+    "message": "Time on the settings page"
+  },
+  "environmentExpected": {
+    "message": "Expected time zone (optional)"
+  },
+  "environmentExternalClock": {
+    "message": "Compare on BrowserLeaks → Date/Time → System Time"
+  },
+  "environmentRtcHint": {
+    "message": "The local ICE probe runs without STUN or TURN. It shows only candidates available to this page."
+  },
+  "environmentExternalRtc": {
+    "message": "Check public WebRTC IP on BrowserLeaks"
+  },
+  "environmentRun": {
+    "message": "Check environment"
+  },
+  "environmentZoneMatch": {
+    "message": "The settings page uses the selected time zone."
+  },
+  "environmentZoneMismatch": {
+    "message": "The settings page uses a different time zone."
+  },
+  "environmentIpResult": {
+    "message": "$FIRST$: $SECOND$ · $THIRD$ ms",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "second": {
+        "content": "$2"
+      },
+      "third": {
+        "content": "$3"
+      }
+    }
+  },
+  "environmentInactive": {
+    "message": "Turn on MagicProxy in this browser profile and try again."
+  },
+  "environmentUnavailable": {
+    "message": "Could not complete the check."
+  },
+  "environmentRtcPolicy": {
+    "message": "Chromium policy: $FIRST$ ($SECOND$)",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "second": {
+        "content": "$2"
+      }
+    }
+  },
+  "environmentRtcCandidates": {
+    "message": "Local ICE candidates: $FIRST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentRtcTimeout": {
+    "message": "ICE gathering did not finish. Types observed: $FIRST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentRtcNone": {
+    "message": "none"
+  },
+  "environmentGeoTitle": {
+    "message": "Time at the exit IP"
+  },
+  "environmentGeoHint": {
+    "message": "The check sends the exit IP to ipwho.is through the active proxy to estimate its time zone."
+  },
+  "environmentGeoResult": {
+    "message": "Estimated time zone from IP: $ZONE$",
+    "placeholders": {
+      "zone": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentGeoFailed": {
+    "message": "Could not determine the time zone from the IP. You can choose it manually."
+  },
+  "environmentUseGeo": {
+    "message": "Select the detected time zone"
+  },
+  "environmentZoneNone": {
+    "message": "Choose a time zone"
+  },
+  "environmentApplyHint": {
+    "message": "This changes the preview only. To apply it to sites, expand the Chrome time zone test below."
+  },
+  "environmentExpectedTime": {
+    "message": "Time in the selected zone: $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentTrialTitle": {
+    "message": "Chrome time zone trial"
+  },
+  "environmentTrialHint": {
+    "message": "In Chrome 144 or later, enable remote debugging at chrome://inspect/#remote-debugging. Chrome will ask you to approve the connection when you start the trial."
+  },
+  "environmentTrialPath": {
+    "message": "Chrome user data directory"
+  },
+  "environmentTrialStart": {
+    "message": "Apply selected time zone"
+  },
+  "environmentTrialStop": {
+    "message": "Restore system time zone"
+  },
+  "environmentTrialBusy": {
+    "message": "The time zone trial is already running or the connection changed."
+  },
+  "environmentTrialWaiting": {
+    "message": "Waiting for approval in Chrome…"
+  },
+  "environmentTrialApplied": {
+    "message": "Chrome confirmed test tab time zone $ZONE$, UTC offset $OFFSET$ min.",
+    "placeholders": {
+      "zone": {
+        "content": "$1"
+      },
+      "offset": {
+        "content": "$2"
+      }
+    }
+  },
+  "environmentTrialProfile": {
+    "message": "Apply to normal tabs in this profile"
+  },
+  "environmentTrialProfileHint": {
+    "message": "A new tab may read the system time zone before MagicProxy attaches."
+  },
+  "environmentTrialProfileApplied": {
+    "message": "Time zone override is running for this profile. Its test tab confirmed $ZONE$, UTC $OFFSET$ min.",
+    "placeholders": {
+      "zone": {
+        "content": "$1"
+      },
+      "offset": {
+        "content": "$2"
+      }
+    }
+  },
+  "environmentTrialEarly": {
+    "message": "Apply the time zone before the first script"
+  },
+  "environmentTrialEarlyHint": {
+    "message": "The selected time zone also applies to Chrome’s New Tab page. Chrome briefly pauses new tabs and background scripts. In other profiles, MagicProxy immediately resumes them with their original time zone."
+  },
+  "environmentTrialInterrupted": {
+    "message": "Chrome interrupted the trial or did not respond in time. MagicProxy disconnected the time zone override."
+  },
+  "environmentTrialStatusUnknown": {
+    "message": "Could not confirm whether the time zone override is active. Retrying status check."
+  },
+  "environmentTrialCustomPath": {
+    "message": "Custom Chrome user data directory"
+  },
+  "environmentTrialCustomPathHint": {
+    "message": "At chrome://version, find Profile Path and remove the last folder, for example Default."
+  },
+  "environmentTrialEndpointUnavailable": {
+    "message": "MagicProxy could not reach Chrome DevTools. Check that remote debugging is enabled and specify the data directory for a custom installation."
+  },
+  "environmentTrialHostUpdate": {
+    "message": "Install the latest MagicProxy Windows companion to apply a time zone."
+  },
+  "environmentTrialDenied": {
+    "message": "Chrome refused the connection. Start the trial again and choose Allow in Chrome."
+  },
+  "environmentTrialApprovalTimeout": {
+    "message": "Chrome did not complete the connection in time. Start the trial again and approve the connection in Chrome."
+  },
+  "diagnostics": { "message": "Diagnostics" },
+  "connections": { "message": "Connections" },
+  "advanced": { "message": "Advanced" },
+  "about": { "message": "About" },
+  "appearance": { "message": "Appearance" },
+  "close": { "message": "Close" },
+  "searchProfiles": { "message": "Search name, server or protocol" },
+  "exportProfiles": { "message": "Export" },
+  "selected": { "message": "Selected" },
+  "shortTest": { "message": "Test" },
+  "noResults": { "message": "No matches. Try another search." },
+  "selectionHelp": { "message": "Select a profile by name. Switching profiles restarts an active connection." },
+  "confirmExport": { "message": "The JSON file includes passwords and keys. Store it safely. Download it now?" },
+  "selectProfile": { "message": "Choose a profile" },
+  "routeGeneral": { "message": "General rules" },
+  "routeAuto": { "message": "Use general rules" },
+  "autoRule": { "message": "Rule · Auto" },
+  "savedRule": { "message": "Rule ·" },
+  "rulePriority": { "message": "Site rules override the general lists for the exact hostname only." },
+  "ruleWhileOff": { "message": "This rule takes effect when the proxy is on." },
+  "removedReload": { "message": "Rule removed. Reload the page." },
+  "domainHelp": { "message": "One domain per line. General rules include subdomains. Specific site rules take priority." },
+  "releasePage": { "message": "Release page" },
+  "subscriptionHint": { "message": "Importing an HTTPS subscription requests access to the subscription site. The site receives the URL request. The extension does not save the subscription URL." },
+  "addConnection": { "message": "Add connection" },
+  "proxyIp": { "message": "Proxy IP" },
+  "checkIp": { "message": "Check IP again" },
+  "noMeter": { "message": "No traffic counters with this component" },
+  "msUnit": { "message": "ms" },
+  "unreachable": { "message": "No response" },
+  "hostMissing": { "message": "Component needed" },
+  "hostMissingHint": { "message": "Install the MagicProxy Windows component and return here." },
+  "hostLost": { "message": "Connection lost" },
+  "hostLostHint": { "message": "The Windows component is not responding. Check that it is running." },
+  "coreBlocked": { "message": "Core unavailable" },
+  "coreBlockedHint": { "message": "The component is installed but the core cannot start. Check the installation." },
+  "setupHelp": { "message": "Setup help" },
+  "retryNow": { "message": "Retry" },
+  "restoring": { "message": "Reconnecting…" },
+  "switching": { "message": "Switching profile…" },
+  "checkWarning": { "message": "Check failed" },
+  "combinedWarning": { "message": "Could not verify the IP. Another extension controls WebRTC. Sites may see your real IP." },
+  "invalidJson": { "message": "Invalid JSON. Check quotation marks and brackets." },
+  "invalidImportJson": { "message": "Invalid JSON. Check the structure and profile fields." },
+  "unknownScheme": { "message": "unknown link format" },
+  "nestedSubscription": { "message": "paste the subscription separately" },
+  "malformedLink": { "message": "check the server address and parameters" },
+  "ssPlugin": { "message": "Shadowsocks plugins are not supported in share links" },
+  "linkHelp": { "message": "Ask your provider or server administrator for a link. You need a server or subscription to connect." },
+  "formats": { "message": "Supported formats" },
+  "formatList": { "message": "VLESS, VMess, Trojan, Shadowsocks, Hysteria, Hysteria2, TUIC, AnyTLS, SSH, SOCKS, HTTP(S), link lists, Base64 and exported JSON." },
+  "componentReady": { "message": "Windows component ready" },
+  "firstConnection": { "message": "Add a connection" },
+  "getStarted": { "message": "Paste a server or subscription link. After importing, open the extension and turn on the proxy." },
+  "manual": { "message": "Create manually" },
+  "pin": { "message": "Pin the extension" },
+  "pinHelp": { "message": "Open the extensions menu next to the address bar and click the pin beside MagicProxy." },
+  "formMode": { "message": "Standard" },
+  "profileName": { "message": "Profile name" },
+  "replaceTemplate": { "message": "Replace settings with the template? The profile name and adapter will be kept." },
+  "discardChanges": { "message": "Close without saving? Unsaved changes will be lost." },
+  "field_server": { "message": "Server" },
+  "field_port": { "message": "Port" },
+  "field_uuid": { "message": "UUID" },
+  "field_password": { "message": "Password" },
+  "field_username": { "message": "Username" },
+  "field_privateKey": { "message": "Private key" },
+  "field_hostKey": { "message": "Host key" },
+  "field_method": { "message": "Cipher" },
+  "field_socksVersion": { "message": "SOCKS version" },
+  "field_hysteria1_authStr": { "message": "Authentication string" },
+  "field_wireguard_privateKey": { "message": "Private key" },
+  "field_wireguard_peerPublicKey": { "message": "Server public key" },
+  "field_wireguard_localAddress": { "message": "Local addresses, comma-separated" },
+  "field_shadowtls_password": { "message": "ShadowTLS password" },
+  "field_tls_serverName": { "message": "TLS server name" },
+  "field_tls_reality_publicKey": { "message": "Reality public key" },
+  "field_tls_reality_shortId": { "message": "Short ID" },
+  "field_transport_path": { "message": "WebSocket path" }
 }

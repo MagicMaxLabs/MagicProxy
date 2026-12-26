@@ -1,5 +1,5 @@
-<!DOCTYPE html>
-<html lang="ru">
+<!doctype html>
+<html lang="ru" data-magic-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -12,109 +12,132 @@
   </head>
   <body>
     <div class="card">
-      <header class="page-header"><h1 class="product-heading"><img class="brand-wordmark brand-dark" src="../../assets/brand/magicproxy-dark.svg" alt="MagicProxy" width="160" height="41" /><img class="brand-wordmark brand-light" src="../../assets/brand/magicproxy-light.svg" alt="MagicProxy" width="160" height="41" /></h1><div class="theme-control"><label for="themeSelect" data-i18n="themeLabel">Тема</label><select id="themeSelect"><option value="system" data-i18n="themeSystem">Системная</option><option value="light" data-i18n="themeLight">Светлая</option><option value="dark" data-i18n="themeDark">Тёмная</option></select></div></header>
-
-      <!-- 1. Проверка -->
-      <div id="checking" class="state">
-        <div class="spinner"></div>
-        <p data-i18n="obChecking">Проверяю фоновый компонент…</p>
-      </div>
-
-      <!-- 2. Всё готово — это же и есть экран первого запуска -->
-      <div id="ready" class="state hidden">
-        <div class="badge badge--ok">✓</div>
-        <h2 data-i18n="obReadyTitle">Всё установлено</h2>
-        <p class="muted" id="hostInfo"></p>
-
-        <ol class="steps">
-          <li data-i18n-html="obStep1">
-            <b>Закрепи иконку 🪄 на панели.</b> Нажми на пазл
-            <span class="key">🧩</span> справа от адресной строки и щёлкни булавку
-            рядом с MagicProxy. Иначе индикатор вкл/выкл будет не виден.
-          </li>
-          <li data-i18n-html="obStep2">
-            <b>Добавь свой сервер.</b> Вставь ссылку — поддерживаются
-            <code>vless://</code>, <code>vmess://</code>, <code>trojan://</code>,
-            <code>ss://</code>, <code>hysteria2://</code>, <code>tuic://</code>,
-            <code>anytls://</code>, <code>ssh://</code>, <code>socks5://</code>,
-            <code>http(s)://</code> и base64-подписки.
-          </li>
-        </ol>
-
-        <textarea id="quickImport" rows="3" placeholder="vless://…"></textarea>
-        <div class="actions">
-          <button id="quickImportBtn" data-i18n="quickImportBtn">Добавить сервер</button>
-          <button id="openOptions" class="btn--secondary" data-i18n="openOptions">Открыть настройки</button>
+      <header class="pagehead row">
+        <div class="brand-wordmark">
+          <img
+            class="brand-dark"
+            src="../../assets/brand/magicproxy-dark.svg"
+            alt="MagicProxy"
+            width="160"
+            height="41"
+          /><img
+            class="brand-light"
+            src="../../assets/brand/magicproxy-light.svg"
+            alt="MagicProxy"
+            width="160"
+            height="41"
+          />
         </div>
-        <p id="quickImportMsg" class="hint"></p>
-
-        <details>
-          <summary data-i18n="obNoLinkSummary">У меня ещё нет ссылки</summary>
-          <p class="hint" data-i18n-html="obNoLinkBody">
-            MagicProxy не даёт серверов — он подключается к <b>твоему</b>. Ссылку
-            обычно берут одним из двух способов: поднимают сервер на своём VPS
-            (у Xray и sing-box есть скрипты установки в одну команду) либо получают
-            у провайдера, который такие серверы продаёт. Формат ссылки при этом
-            одинаковый — её просто вставляют сюда.
-          </p>
-        </details>
+        <button id="openOptions" class="secondary" data-i18n="popupSettings"></button>
+      </header>
+      <div id="checking" class="box stack state">
+        <p data-i18n="obChecking"></p>
+        <progress></progress>
       </div>
-
+      <div id="ready" class="box stack state hidden">
+        <div class="row accent">
+          <span aria-hidden="true">✓</span><span data-i18n="componentReady"></span>
+        </div>
+        <h1 data-i18n="firstConnection"></h1>
+        <label for="quickImport" data-i18n="getStarted"></label>
+        <textarea id="quickImport" rows="4" placeholder="vless://…" spellcheck="false"></textarea>
+        <details id="linkHelp">
+          <summary data-i18n="obNoLinkSummary"></summary>
+          <p data-i18n="linkHelp"></p>
+        </details>
+        <p class="hint" data-i18n="subscriptionHint"></p>
+        <details>
+          <summary data-i18n="formats"></summary>
+          <p class="hint" data-i18n="formatList"></p>
+        </details>
+        <p id="quickImportMsg" class="hint" role="status"></p>
+        <div class="actions">
+          <button id="quickImportBtn" class="primary" data-i18n="importBtn"></button>
+          <button id="manual" class="secondary" data-i18n="manual"></button>
+        </div>
+        <details>
+          <summary data-i18n="pin"></summary>
+          <p data-i18n="pinHelp"></p>
+        </details>
+        <small id="hostInfo"></small>
+      </div>
       <!-- 3. Хост не установлен -->
-      <div id="missing" class="state hidden">
+      <div id="missing" class="box stack state hidden">
         <div class="badge badge--warn">!</div>
         <h2 data-i18n="obMissingTitle">Остался один шаг</h2>
         <p data-i18n="obMissingBody1">
-          Расширение из песочницы браузера не может само передавать трафик по
-          VLESS — этим занимается небольшой фоновый компонент. Его нужно
-          установить один раз.
+          Расширение из песочницы браузера не может само передавать трафик по VLESS — этим занимается
+          небольшой фоновый компонент. Его нужно установить один раз.
         </p>
         <p class="muted" data-i18n="obMissingBody2">
-          Внутри установщика уже всё есть: и сам компонент, и сетевое ядро.
-          Интернет для установки не нужен, ничего доскачивать не придётся.
+          Внутри установщика уже всё есть: и сам компонент, и сетевое ядро. Интернет для установки не нужен,
+          ничего доскачивать не придётся.
         </p>
 
         <div class="actions">
-          <a id="downloadBtn" class="btn" href="#" target="_blank" rel="noopener" data-i18n="downloadBtn">Скачать установщик</a>
-          <button id="recheckMissing" class="btn--secondary" data-i18n="recheckBtn">Проверить снова</button>
+          <a id="downloadBtn" class="primary" href="#" target="_blank" rel="noopener" data-i18n="downloadBtn"
+            >Скачать установщик</a
+          >
+          <button id="recheckMissing" class="secondary" data-i18n="recheckBtn">Проверить снова</button>
         </div>
-        <p class="hint" id="mirrorsLabel" data-i18n="mirrorsLabel">Если ссылка не открывается, попробуй зеркало:</p>
+        <p class="hint" id="mirrorsLabel" data-i18n="mirrorsLabel">
+          Если ссылка не открывается, попробуй зеркало:
+        </p>
         <p class="hint" id="mirrors"></p>
 
         <p class="hint" data-i18n-html="obSmartScreen">
-          Windows покажет синее окно «Windows защитила ваш компьютер» — это
-          обычное предупреждение для программ без платной подписи. Нажми
-          <b>«Подробнее» → «Выполнить в любом случае»</b>. Контрольную сумму файла
-          можно сверить на странице релиза.
+          Windows покажет синее окно «Windows защитила ваш компьютер» — это обычное предупреждение для
+          программ без платной подписи. Нажми
+          <b>«Подробнее» → «Выполнить в любом случае»</b>. Контрольную сумму файла можно сверить на странице
+          релиза.
         </p>
         <p class="hint" data-i18n="obAutoNotice">Запусти установщик — эта страница сама всё заметит.</p>
 
         <details>
           <summary data-i18n="obFromSourceSummary">Ставлю из исходников</summary>
-          <p class="hint" data-i18n-html="obFromSourceBody">Запусти <code>setup.bat</code> в корне проекта.</p>
+          <p class="hint" data-i18n-html="obFromSourceBody">
+            Запусти <code>setup.bat</code> в корне проекта.
+          </p>
         </details>
       </div>
 
       <!-- 4. Хост есть, но ядро недоступно (антивирус/повреждённая установка) -->
-      <div id="coreBlocked" class="state hidden">
+      <div id="coreBlocked" class="box stack state hidden">
         <div class="badge badge--warn">!</div>
         <h2 data-i18n="obCoreTitle">Фоновый компонент есть, но сетевое ядро не запускается</h2>
         <p data-i18n-html="obCoreBody1">
           Чаще всего это антивирус: прокси-утилиты попадают под эвристики и
-          <code>sing-box.exe</code> отправляется в карантин. Файл при этом
-          установлен, докачивать ничего не нужно.
+          <code>magicproxy-core.exe</code> отправляется в карантин. Файл при этом установлен, докачивать ничего не
+          нужно.
         </p>
         <p class="muted" data-i18n="obCoreBody2">
-          Проверь карантин антивируса и добавь папку MagicProxy в исключения,
-          затем нажми «Проверить снова». Если не помогло — переустанови.
+          Проверь карантин антивируса и добавь папку MagicProxy в исключения, затем нажми «Проверить снова».
+          Если не помогло — переустанови.
         </p>
         <div class="actions">
-          <button id="recheckCore" data-i18n="recheckBtn">Проверить снова</button>
+          <button class="primary" id="recheckCore" data-i18n="recheckBtn">Проверить снова</button>
         </div>
       </div>
 
       <p id="statusLine" class="hint centered"></p>
-<footer class="page-footer"><div class="brand-attribution"><span>by</span><img class="brand-dark" src="../../assets/brand/magicmax-dark.svg" alt="MagicMax" width="80" height="24" /><img class="brand-light" src="../../assets/brand/magicmax-light.svg" alt="MagicMax" width="80" height="24" /></div></footer>
+      <footer class="page-footer">
+        <div class="brand-attribution">
+          <span>by</span
+          ><img
+            class="brand-dark"
+            src="../../assets/brand/magicmax-dark.svg"
+            alt="MagicMax"
+            width="80"
+            height="24"
+          /><img
+            class="brand-light"
+            src="../../assets/brand/magicmax-light.svg"
+            alt="MagicMax"
+            width="80"
+            height="24"
+          />
+        </div>
+      </footer>
     </div>
 
     <script type="module" src="onboarding.js"></script>

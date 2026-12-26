@@ -43,7 +43,7 @@ The extension requires an explicit `true` from that session before pausing the
 proxy or requesting `updateCore`.
 
 ### `version`
-→ `result: { host: "0.1.0", singbox: "1.x.y" }`
+→ `result: { host: "0.4.1", engine: "MagicCore", singbox: "0.1.1" }`
 
 ### `start`
 ```jsonc
@@ -65,13 +65,15 @@ proxy or requesting `updateCore`.
 ### `status`
 → `result: { "running": true, "port": 23808, "uptimeSec": 42 }`
 
+При работающем ядре `traffic` передаёт `session`, `elapsedMs`, `downloadBytes` и `uploadBytes`. Расширение вычисляет скорости по двум последовательным замерам за один сеанс. При отсутствии замеров скорости недоступны.
+
 ### `test`
-`payload: { profile }` — валидация конфига через `sing-box check` (без запуска).
+`payload: { profile }` — валидация конфига через `magicproxy-core.exe check -c config.json` (без запуска).
 → `result: { valid: true }` либо `ok:false, error`.
 
 ### `checkConnection`
 
-`payload: { profile, activeOnly?: boolean }`. Компонент открывает фиксированный
+`payload: { profile, activeOnly?: boolean, timeZone?: boolean }`. Компонент открывает фиксированный
 HTTPS-адрес `https://api64.ipify.org/` через SOCKS5 проверяемого ядра. При совпадении
 конфига используется живое ядро. Для остальных профилей создаётся временное ядро
 на отдельном порту. `activeOnly: true` требует совпадения с живым подключением.
@@ -79,44 +81,24 @@ HTTPS-адрес `https://api64.ipify.org/` через SOCKS5 проверяем
 и чтение ответа. Ошибка запроса к ipify сама по себе не устанавливает причину
 сбоя. Результаты проверок не меняют настройки прокси, профили или состояние ядра.
 
-### `checkUpdate`
-Спрашивает GitHub о свежем релизе, но разрешает установку только версии,
-зафиксированной в host policy вместе с SHA-256. Latest — информационное поле,
-а `updateAvailable` сравнивает current с approved.
-→ `result: { "current": "1.13.14", "latest": "1.14.2", "approved": "1.13.16", "updateAvailable": true, "downloadUrl": "…" }`
+`timeZone: true` требует живого ядра с подходящим конфигом и маршрутом. После
+успешной проверки IP хост запрашивает у `ipwho.is` предполагаемый часовой пояс
+этого IP через тот же SOCKS. При успехе он добавляет `timeZone` к ответу.
+При отказе GeoIP ответ сохраняет IP и время запроса к ipify.
 
-`policyReady` reports whether the pinned core is approved for distribution.
-While security/runtime acceptance is pending, `policyReady:false` and
-`updateAvailable:false` are returned without fetching upstream release metadata.
-`updateCore` then fails with code `update_not_approved`. The historical version
-shown in the example is currently blocked; development builds must not deliver it.
+### Совместимость с предыдущими расширениями
 
-Legacy hosts report `current` and upstream `latest` without `approved` and
-`policyReady`. Settings display those versions as installed and upstream.
-The update button requires `policyReady: true`, `updateAvailable: true` and a
-valid `approved` version distinct from the installed one.
+`checkUpdate` возвращает `current`, `engine: "MagicCore"`, `policyReady: false` и `updateAvailable: false` без обращения к сети. `updateCore` отвечает ошибкой `update_not_approved`. `cancelUpdate` возвращает `cancelled: true`. Обновляется весь Windows-компонент.
 
-### `updateCore`
-Скачивает только одобренный официальный архив с проверкой SHA-256, размера,
-единственного PE AMD64 executable и точной версии. Проверяет конфиг и пробный
-SOCKS start отдельным процессом; сохраняет старый binary до успешного пробного
-старта после замены. При отказе возвращает старый файл; при ошибке rollback
-сообщает путь сохранённой резервной копии. Второй update получает update_busy.
-Хост ограничивает операцию 12 минутами; клиент ждёт terminal result до 15 минут.
-При ON worker сохраняет настройку прокси без DIRECT fallback и WebRTC-защиту;
-после операции восстанавливает актуальное намерение и выбранный профиль.
-→ `result: { "updated": true, "version": "1.13.16" }`
+В ответе `version` поле `singbox` хранит номер фактического ядра для старых клиентов. При отсутствии проверенного EXE оно равно `unavailable`.
 
-### `cancelUpdate`
-Отменяет текущую host-scoped операцию; `result: { "cancelled": true }` подтверждает
-запрос отмены, а terminal ответ исходного update подтверждает завершение/rollback.
-User OFF снимает proxy сразу и ждёт этот terminal результат перед остановкой host.
-EOF native messaging отменяет операцию и дожидается её перед cleanup.
+### `networkAdapters`
 
-`start` подтверждается после `check`, отсутствия early exit и SOCKS readiness
-локального входа (deadline 5s). Это не проверка связи с внешним сервером.
-`version` (5s), `check` (10s) и WireGuard DNS lookup (5s) имеют отдельные бюджеты;
-блокирующие команды не занимают единственный цикл чтения ping/status.
+Хост возвращает `names` со списком активных физических сетевых адаптеров и
+`ethernet` с именем выбранного Ethernet или пустой строкой. В старых версиях
+поле `ethernet` может отсутствовать. При отсутствии сохранённого выбора или
+значении `null` расширение использует автоматический выбор. Пустая строка
+в настройках означает явный выбор системного маршрута.
 
 ## Схема нормализованного профиля
 
@@ -166,7 +148,7 @@ EOF native messaging отменяет операцию и дожидается �
   "hysteria1": { "upMbps": 100, "downMbps": 100, "obfs": "obfs-string", "authStr": "…" },
   "tuic": { "congestionControl": "bbr", "udpRelayMode": "native" },
 
-  // --- wireguard (эмитится как endpoint sing-box) ---
+  // --- wireguard (эмитится как endpoint MagicCore) ---
   "wireguard": {
     "privateKey": "base64…",
     "peerPublicKey": "base64…",
@@ -186,4 +168,4 @@ EOF native messaging отменяет операцию и дожидается �
 }
 ```
 
-Хост транслирует это в outbound sing-box. Незнакомые/пустые поля опускаются.
+Хост транслирует это в outbound MagicCore. Незнакомые/пустые поля опускаются.

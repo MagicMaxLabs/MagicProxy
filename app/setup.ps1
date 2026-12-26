@@ -7,8 +7,7 @@
   its ID is constant ("gpkpglcfdlodjbabgjackonmfpemaomg") for both the store build
   and a build from source, so this script needs no user input:
 
-    1. Ensures binaries exist (builds the host if Go is present; downloads
-       sing-box automatically if missing).
+    1. Checks the complete Windows bundle before registration.
     2. Writes the native-messaging manifest next to the host exe (relative path,
        so the whole folder stays portable).
     3. Registers the host under the registry key of every Chromium browser found.
@@ -21,7 +20,6 @@
 param([switch]$Uninstall, [switch]$ReplaceRegistration)
 
 $ErrorActionPreference = "Stop"
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 # --- Fixed identity ---------------------------------------------------------
 # The ID comes from the "key" field in extension/manifest.json, which holds the
@@ -33,12 +31,9 @@ $HostName     = "com.magicproxy.host"
 $ExtensionIds = @("gpkpglcfdlodjbabgjackonmfpemaomg")
 
 $Root      = $PSScriptRoot
-. (Join-Path $Root 'core-download.ps1')
 $Bin       = Join-Path $Root "bin"
 $HostExe   = Join-Path $Bin "magicproxy-host.exe"
-$SingBox   = Join-Path $Bin "sing-box.exe"
 $bundledCore = Join-Path $Bin "magicproxy-core.exe"
-if (Test-Path -LiteralPath $bundledCore -PathType Leaf) { $SingBox = $bundledCore }
 $Manifest  = Join-Path $Bin "$HostName.json"
 
 # All Chromium NativeMessagingHosts registry locations (HKCU).
@@ -74,65 +69,13 @@ if ($Uninstall) {
   return
 }
 
-New-Item -ItemType Directory -Force -Path $Bin | Out-Null
-
-# --- 1a. Host binary --------------------------------------------------------
-if (-not (Test-Path $HostExe)) {
-  Write-Step "magicproxy-host.exe missing"
-  $go = Get-Command go -ErrorAction SilentlyContinue
-  if (-not $go) {
-    $goCandidate = "C:\Users\$env:USERNAME\golang\go\bin\go.exe"
-    if (Test-Path $goCandidate) { $go = @{ Source = $goCandidate } }
-  }
-  if ($go) {
-    Write-Host "  building with Go..."
-    Push-Location (Join-Path $Root "src")
-    # -trimpath — как в CI и build.ps1: иначе в бинарник попадают локальные пути.
-    try {
-      & $go.Source build -trimpath -o $HostExe ./cmd/host
-      if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $HostExe)) { throw "Go build failed (exit $LASTEXITCODE)" }
-    } finally { Pop-Location }
-  } else {
-    throw "Host binary not found and Go is not installed. Either install Go 1.26+ and re-run, or download a prebuilt release from GitHub."
-  }
-} else {
-  Write-Step "host binary present"
+$expected = 'ff9f322e3affcd3ce591d2515d479d77eec1c43b8b3b6742df370bab8f34f50a'
+if (-not (Test-Path -LiteralPath $HostExe -PathType Leaf)) { throw "Missing magicproxy-host.exe. Extract the full portable ZIP." }
+if ((Get-FileHash -LiteralPath $bundledCore -Algorithm SHA256).Hash -ne $expected) {
+  throw "MagicCore integrity check failed. Extract the full matching release."
 }
-
-# --- 1b. sing-box core ------------------------------------------------------
-# Released installers BUNDLE this binary, so this download only ever runs for a
-# build from source. The version is pinned to third-party/sing-box/VERSION so a
-# source build ships exactly what the release ships — and so the GPL source offer
-# in third-party/sing-box/README.md stays truthful.
-if (-not (Test-Path $SingBox)) {
-  if ((Get-Content -LiteralPath (Join-Path $Root 'third-party/sing-box/DISTRIBUTION-STATUS') -Raw).Trim() -ne 'approved') { throw 'Core download is blocked pending security and runtime acceptance. Do not install this development checkout.' }
-  $pin = (Get-Content (Join-Path $Root "third-party\sing-box\VERSION") -Raw).Trim()
-  Write-Step "downloading sing-box core $pin..."
-  $headers = @{ "User-Agent" = "MagicProxy-Setup" }
-  $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/SagerNet/sing-box/releases/tags/$pin" -Headers $headers -UseBasicParsing -TimeoutSec 30
-  $asset = $rel.assets | Where-Object { $_.name -match "windows-amd64\.zip$" -and $_.name -notmatch "legacy" } | Select-Object -First 1
-  if (-not $asset) { throw "No windows-amd64 asset published for sing-box $pin" }
-  $taskDownloadRoot = [IO.Path]::GetFullPath((Join-Path $env:TEMP ('magicproxy-download-'+[guid]::NewGuid().ToString('N'))))
-  New-Item -ItemType Directory -Path $taskDownloadRoot | Out-Null
-  $zip = Join-Path $taskDownloadRoot 'core.zip'
-  $tmp = Join-Path $taskDownloadRoot 'extracted'
-  Save-CoreArchive -Uri $asset.browser_download_url -Destination $zip
-  # Пин по хешу, не только по версии: sing-box контрольных сумм не публикует,
-  # поэтому эталон посчитан один раз и закоммичен рядом с VERSION.
-  $expected = (Get-Content (Join-Path $Root "third-party\sing-box\SHA256-windows-amd64") -Raw).Trim()
-  $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-  if ($actual -ne $expected) { throw "sing-box zip SHA256 mismatch: got $actual, pinned $expected" }
-  if ((Get-Item -LiteralPath $zip).Length -gt 268435456) { throw 'Core archive exceeds size limit' }
-  Expand-Archive -Path $zip -DestinationPath $tmp -Force
-  $exe = @(Get-ChildItem -LiteralPath $tmp -Recurse -File -Filter 'sing-box.exe')
-  if ($exe.Count -ne 1 -or $exe[0].Length -gt 134217728) { throw 'Missing, duplicate or oversized core executable' }
-  Copy-Item -LiteralPath $exe[0].FullName -Destination $SingBox
-  # The exact unique directory created above is the only recursive cleanup target.
-  if (-not $taskDownloadRoot.StartsWith([IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected download directory' }
-  Remove-Item -LiteralPath $taskDownloadRoot -Recurse -Force
-  Write-Host "  installed $pin"
-} else {
-  Write-Step "sing-box core present"
+foreach ($item in 'LICENSE','THIRD-PARTY-NOTICES.txt','sbom.cdx.json','licenses','sources') {
+  if (-not (Test-Path -LiteralPath (Join-Path $Root "MagicCore\$item"))) { throw "Incomplete MagicCore distribution" }
 }
 
 # --- 2. Native messaging manifest (relative path => portable folder) --------

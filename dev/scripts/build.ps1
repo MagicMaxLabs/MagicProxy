@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Icons are committed artwork in extension/assets — there is nothing to generate.
-  This script only builds the Go host; app/setup.ps1 handles the sing-box core and the
+  This script only builds the Go host; app/setup.ps1 checks the MagicCore bundle and the
   native-messaging registration.
 #>
 param(
@@ -37,9 +37,9 @@ try {
   # кода, ломать её на пустом месте нельзя. Для точного совпадения нужен ещё и
   # тот же номер версии — см. параметр -Version выше.
   if ($Version) {
-    go build -trimpath -ldflags "-X main.hostVersion=$Version" -o $out ./cmd/host
+    go build -mod=readonly -buildvcs=false -trimpath -ldflags "-X main.hostVersion=$Version" -o $out ./cmd/host
   } else {
-    go build -trimpath -o $out ./cmd/host
+    go build -mod=readonly -buildvcs=false -trimpath -o $out ./cmd/host
   }
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $out)) { throw "Go build failed (exit $LASTEXITCODE)" }
   Write-Host "Built magicproxy-host.exe"

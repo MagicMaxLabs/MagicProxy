@@ -1,6 +1,7 @@
 package core
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -11,15 +12,25 @@ import (
 	"time"
 )
 
-// Child executable used to exercise the lifecycle without external network.
-func TestCoreHelper(t *testing.T) {
+// A child launched as the test core must dispatch its command before any
+// ordinary test runs (including tests that launch another core).
+func TestMain(m *testing.M) {
 	if os.Getenv("MAGICPROXY_TEST_CORE") != "1" {
-		return
+		exe, err := os.Executable()
+		if err != nil {
+			panic(err)
+		}
+		data, err := os.ReadFile(exe)
+		if err != nil {
+			panic(err)
+		}
+		coreDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+		os.Exit(m.Run())
 	}
 	args := os.Args
 	switch args[1] {
 	case "version":
-		fmt.Println("sing-box version 1.13.16")
+		fmt.Println("MagicCore version 0.1.1")
 		os.Exit(0)
 	case "check":
 		if os.Getenv("MAGICPROXY_TEST_INVALID") == "1" {
@@ -77,7 +88,7 @@ func TestReadyStopAndUnexpectedExit(t *testing.T) {
 	m, cfg, port := testManager(t)
 	exits := make(chan error, 1)
 	m.OnExit = func(err error) { exits <- err }
-	if err := m.Start(cfg, port); err != nil {
+	if err := m.startConfig(cfg, port, probeTarget{}, false); err != nil {
 		t.Fatal(err)
 	}
 	if !m.Running() {
@@ -94,7 +105,7 @@ func TestReadyStopAndUnexpectedExit(t *testing.T) {
 		t.Fatal("deliberate stop emitted exit")
 	default:
 	}
-	if err := m.Start(cfg, port); err != nil {
+	if err := m.startConfig(cfg, port, probeTarget{}, false); err != nil {
 		t.Fatal(err)
 	}
 	m.mu.Lock()
@@ -118,7 +129,7 @@ func TestInvalidAndEarlyExitNeverReportReady(t *testing.T) {
 		t.Run(env, func(t *testing.T) {
 			m, cfg, port := testManager(t)
 			t.Setenv(env, "1")
-			if err := m.Start(cfg, port); err == nil {
+			if err := m.startConfig(cfg, port, probeTarget{}, false); err == nil {
 				t.Fatal("invalid start succeeded")
 			}
 			if m.Running() {

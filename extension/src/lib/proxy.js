@@ -17,50 +17,106 @@ const DEFAULT_BYPASS = [
   "<local>",
 ];
 
-function fixedServersConfig(host, port, bypass = []) {
+const DOMAIN_RULE = /^[\p{L}\p{M}\p{N}_-][\p{L}\p{M}\p{N}_.-]*$/u;
+
+export function siteHostname(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    const host = hostname.toLowerCase().replace(/\.$/, "");
+    // Keep Chromium's local-address handling for loopback and IP literals.
+    if (["http:", "https:"].includes(protocol) &&
+        /^(?:[a-z0-9_-]+\.)+[a-z0-9_-]*[a-z][a-z0-9_-]*$/.test(host) &&
+        !host.endsWith(".localhost")) return host;
+  } catch {
+    // The active tab may not expose an HTTP(S) URL.
+  }
+  return "";
+}
+
+export function supportsSiteRoutes(routing) {
+  // Only fixed-server mode can use Chrome's native bypass grammar (ports, CIDR).
+  return routing.mode === PROXY_MODE.RULES || (!routing.bypass?.length &&
+    (routing.directDomains || []).every(rule =>
+      !rule.trim() || DOMAIN_RULE.test(rule.trim().replace(/^[*][.]/, "").replace(/[\u3002\uFF0E\uFF61]/g, "."))));
+}
+
+function fixedServersConfig(host, port, bypass, directDomains) {
   return {
     mode: "fixed_servers",
     rules: {
       singleProxy: { scheme: "socks5", host, port: Number(port) },
-      bypassList: [...DEFAULT_BYPASS, ...bypass],
+      bypassList: [...DEFAULT_BYPASS, ...bypass, ...domainPatterns(directDomains)],
     },
   };
 }
 
-/**
- * Build a PAC script that sends only matching hosts through the local SOCKS
- * proxy and everything else DIRECT.
- * @param {string} host
- * @param {number} port
- * @param {{proxyDomains?: string[], directDomains?: string[]}} rules
- */
-// «*.youtube.com» интуитивно означает «весь Ютуб», но shExpMatch с этим шаблоном
-// НЕ покрывает голый youtube.com — а ровно такой шаблон стоит плейсхолдером в
-// нашем же поле настроек. Дописываем корень рядом с маской сами.
-function expandWildcards(list) {
-  const out = [];
-  for (const d of list || []) {
-    out.push(d);
-    if (d.startsWith("*.") && d.length > 2) out.push(d.slice(2));
+// A domain entered in either UI list means the site and its subdomains.
+// Compile on application, so previously saved Unicode rules work too.
+function domainPatterns(domains = []) {
+  const patterns = new Set();
+  for (const raw of domains) {
+    const rule = raw.trim().toLowerCase().replace(/[\u3002\uFF0E\uFF61]/g, ".");
+    if (!rule) continue;
+    const name = rule.replace(/^\*\./, "").replace(/\.$/, "");
+    // Keep other Chromium patterns (ports, CIDR, globs) in their original syntax.
+    if (DOMAIN_RULE.test(name)) {
+      try {
+        const ascii = new URL("http://" + name).hostname;
+        patterns.add(ascii);
+        if (!/^\d+\.\d+\.\d+\.\d+$/.test(ascii)) {
+          // Both example.org and example.org. address the same DNS name.
+          patterns.add(ascii + ".");
+          patterns.add("*." + ascii);
+          patterns.add("*." + ascii + ".");
+        }
+        continue;
+      } catch {
+        // A legacy pattern that is not a DNS name can still be passed to Chrome.
+      }
+    }
+    patterns.add(rule);
   }
-  return out;
+  return [...patterns];
 }
 
-function pacConfig(host, port, rules = {}) {
-  const proxyDomains = expandWildcards(rules.proxyDomains);
-  const directDomains = expandWildcards(rules.directDomains);
+// Display the configured route, not a claim about a request already in flight.
+// Chrome-only bypass patterns cannot be inferred reliably from a hostname.
+export function routeForSite(host, rules) {
+  if (rules.siteRoutes?.[host]) return rules.siteRoutes[host];
+  const selective = rules.mode === PROXY_MODE.RULES;
+  const lists = [...(rules.directDomains || []), ...(selective ? rules.proxyDomains || [] : [])];
+  if ((!selective && rules.bypass?.length) || lists.some(value => {
+    const name = value.trim().replace(/^\*\./, "").replace(/[\u3002\uFF0E\uFF61]/g, ".");
+    return name && !DOMAIN_RULE.test(name);
+  })) return null;
+  const matches = patterns => patterns.some(pattern =>
+    host === pattern || (pattern.startsWith("*.") && host.endsWith(pattern.slice(1))));
+  if (matches(domainPatterns(rules.directDomains))) return "direct";
+  const proxyList = selective ? domainPatterns(rules.proxyDomains) : [];
+  return proxyList.length && !matches(proxyList) ? "direct" : "proxy";
+}
+
+function pacConfig(host, port, rules, mode) {
+  const proxyDomains = mode === PROXY_MODE.RULES ? domainPatterns(rules.proxyDomains) : [];
+  const directDomains = domainPatterns(rules.directDomains);
+  const siteRoutes = Object.entries(rules.siteRoutes || {});
   const proxyStr = `SOCKS5 ${host}:${Number(port)}`;
   const script = `
 function FindProxyForURL(url, host) {
   var PROXY = "${proxyStr}";
   var directList = ${JSON.stringify(directDomains)};
   var proxyList = ${JSON.stringify(proxyDomains)};
+  var siteRoutes = ${JSON.stringify(siteRoutes)};
   function match(list) {
     for (var i = 0; i < list.length; i++) {
       var d = list[i];
       if (host === d || dnsDomainIs(host, "." + d) || shExpMatch(host, d)) return true;
     }
     return false;
+  }
+  var site = host.toLowerCase().replace(/\\.$/, "");
+  for (var i = 0; i < siteRoutes.length; i++) {
+    if (siteRoutes[i][0] === site) return siteRoutes[i][1] === "direct" ? "DIRECT" : PROXY;
   }
   if (isPlainHostName(host) || host === "localhost" || host === "127.0.0.1") return "DIRECT";
   if (match(directList)) return "DIRECT";
@@ -132,10 +188,10 @@ async function clearWebRTCGuard() {
 
 export async function apply({ mode, host = "127.0.0.1", port, rules = {}, bypass = [] }) {
   let config;
-  if (mode === PROXY_MODE.ALL) {
-    config = fixedServersConfig(host, port, bypass);
-  } else if (mode === PROXY_MODE.RULES) {
-    config = pacConfig(host, port, rules);
+  if (mode === PROXY_MODE.ALL && !Object.keys(rules.siteRoutes || {}).length) {
+    config = fixedServersConfig(host, port, bypass, rules.directDomains);
+  } else if (mode === PROXY_MODE.ALL || mode === PROXY_MODE.RULES) {
+    config = pacConfig(host, port, rules, mode);
   } else {
     return clear();
   }

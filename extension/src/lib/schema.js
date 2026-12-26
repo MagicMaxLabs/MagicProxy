@@ -30,7 +30,6 @@ export function validateProfile(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('profile');
   const p = structuredClone(input);
   if (p.bindInterface !== undefined && typeof p.bindInterface !== "string") fail("bindInterface");
-  if (p.bindInterface === "") delete p.bindInterface;
   fields(p);
   p.server = normalizeHost(p.server);
   if (!TYPES.has(p.type)) fail('type');
@@ -55,4 +54,15 @@ export function canonical(value) {
 export function connectionFingerprint(profile) {
   const { id, name, ...connection } = profile;
   return JSON.stringify(canonical(connection));
+}
+
+// Missing means inherit; an explicitly empty value means use the system route.
+export function withDefaultAdapter(profile, { name, automatic }) {
+  const { bindInterface: selected, ...connection } = profile;
+  // MagicCore 0.1.1 cannot bind UDP transports or a ShadowTLS chain.
+  // Only automatic mode chooses the system route on their behalf.
+  const unsupported = ["wireguard", "tuic", "hysteria", "hysteria2"].includes(profile.type)
+    || profile.transport?.type === "quic" || Boolean(profile.shadowtls);
+  const bindInterface = selected ?? (automatic && unsupported ? "" : name);
+  return bindInterface ? { ...connection, bindInterface } : connection;
 }

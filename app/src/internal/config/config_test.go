@@ -9,8 +9,8 @@ import (
 )
 
 // Профили-образцы — по одному на каждую ветку генератора. Значения фиктивные,
-// но структурно правильные: цель — чтобы sing-box check принял каждый конфиг.
-// sing-box check проверяет только синтаксис (грабля №1), поэтому это нижняя
+// но структурно правильные: цель — чтобы MagicCore check принял каждый конфиг.
+// MagicCore check проверяет только синтаксис (грабля №1), поэтому это нижняя
 // планка, а не приёмка; но именно она ловит «конфиг, который не стартует».
 var sampleProfiles = map[string]*Profile{
 	"vless-reality-vision": {
@@ -125,7 +125,7 @@ func TestAdapterBindsOnlyServerConnection(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			profile := *sampleProfiles[name]
 			profile.BindInterface = "Ethernet"
-			outbounds, endpoints, err := buildProxy(&profile)
+			outbounds, endpoints, err := buildProxy(&profile, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,7 +161,7 @@ func singBoxPath(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("abs: %v", err)
 	}
-	for _, name := range []string{"magicproxy-core.exe", "sing-box.exe"} {
+	for _, name := range []string{"magicproxy-core.exe"} {
 		path := filepath.Join(dir, name)
 		if _, err := os.Stat(path); err == nil {
 			return path
@@ -172,7 +172,7 @@ func singBoxPath(t *testing.T) string {
 }
 
 // TestBuildAllProtocols прогоняет каждый профиль-образец через Build и, когда
-// ядро доступно, через настоящий `sing-box check`.
+// ядро доступно, через настоящий `MagicCore check`.
 func TestBuildAllProtocols(t *testing.T) {
 	bin := singBoxPath(t)
 	dir := t.TempDir()
@@ -188,7 +188,7 @@ func TestBuildAllProtocols(t *testing.T) {
 			}
 			out, err := exec.Command(bin, "check", "-c", path).CombinedOutput()
 			if err != nil {
-				t.Fatalf("sing-box check rejected the config: %v\n%s\n--- config ---\n%s", err, out, cfg)
+				t.Fatalf("MagicCore check rejected the config: %v\n%s\n--- config ---\n%s", err, out, cfg)
 			}
 		})
 	}

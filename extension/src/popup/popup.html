@@ -1,44 +1,146 @@
-<!DOCTYPE html>
-<html lang="ru">
+<!doctype html>
+<html lang="ru" data-magic-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="stylesheet" href="../common/palette.css" />
     <link rel="stylesheet" href="../common/appearance.css" />
+    <link rel="stylesheet" href="../common/pages.css" />
     <link rel="stylesheet" href="popup.css" />
     <script type="module" src="../common/appearance.js"></script>
     <title>MagicProxy</title>
   </head>
-  <body>
-    <header>
-      <div>
-        <img class="brand-wordmark brand-dark" src="../../assets/brand/magicproxy-dark.svg" alt="MagicProxy" width="160" height="41" />
-        <img class="brand-wordmark brand-light" src="../../assets/brand/magicproxy-light.svg" alt="MagicProxy" width="160" height="41" />
+  <body class="popup off">
+    <header class="popup-header">
+      <div class="identity">
+        <img
+          class="brand-wordmark brand-dark"
+          src="../../assets/brand/magicproxy-dark.svg"
+          alt="MagicProxy"
+          width="154"
+        />
+        <img
+          class="brand-wordmark brand-light"
+          src="../../assets/brand/magicproxy-light.svg"
+          alt="MagicProxy"
+          width="154"
+        />
       </div>
-      <button id="hostStatus" class="host-status" type="button" data-i18n="checking">Проверяю…</button>
+      <button
+        id="toggleBtn"
+        class="power"
+        type="button"
+        disabled
+        aria-pressed="false"
+        aria-describedby="connectionState"
+      >
+        <span id="toggleLabel" data-i18n="checking">Проверяю…</span>
+      </button>
     </header>
-    <main>
-      <p class="scope" data-i18n="popupScope">Только этот профиль браузера</p>
-      <div class="power-wrap">
-        <!-- Intent is read before enabling: ON users must always be able to stop. -->
-        <button id="toggleBtn" class="toggle toggle--off" type="button" disabled aria-pressed="false" aria-labelledby="toggleLabel" aria-describedby="connectionState statusLine">
-          <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 2v10M6.35 4.93a9 9 0 1 0 11.3 0" /></svg>
-        </button>
+    <svg
+      class="traffic-art"
+      viewBox="0 0 356 156"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path class="traffic-track" data-flow="in" d="M -24 33 H 64 L 91 60 H 203 L 221 42 H 380" />
+      <path
+        class="traffic-track"
+        data-flow="out"
+        d="M -24 58 H 32 L 67 93 H 161 L 177 77 H 285 L 314 48 H 380"
+      />
+      <path class="traffic-track" data-flow="in" d="M -24 80 H 78 L 102 104 H 228 L 254 78 H 380" />
+      <path
+        class="traffic-track"
+        data-flow="out"
+        d="M -24 98 H 45 L 62 115 H 133 L 151 97 H 294 L 320 71 H 380"
+      />
+      <path
+        class="traffic-track"
+        data-flow="in"
+        d="M -24 118 H 28 L 47 137 H 182 L 214 105 H 268 L 282 91 H 380"
+      />
+      <path
+        class="traffic-track"
+        data-flow="out"
+        d="M -24 141 H 92 L 116 117 H 247 L 266 136 H 317 L 340 113 H 380"
+      />
+      <g class="traffic-packets"></g>
+    </svg>
+    <main id="panel">
+      <div class="spread">
+        <h1 id="connectionState" role="status" data-i18n="checking"></h1>
+        <button id="optionsLink" class="icon gear" data-icon="gear" data-i18n-title="popupSettings"></button>
       </div>
-      <p id="toggleLabel" class="action-label" data-i18n="checking">Проверяю…</p>
-      <div class="connection-state" aria-live="polite"><span class="state-dot" aria-hidden="true"></span><span id="connectionState" data-i18n="checking">Проверяю…</span></div>
-      <label for="profileSelect" data-i18n="popupConnection">Подключение</label>
-      <select id="profileSelect"></select>
-      <div id="statusLine" class="status" role="status" data-i18n="checking">Проверяю…</div>
-      <button id="hostBanner" class="banner hidden" type="button"></button>
-      <details class="logs"><summary data-i18n="coreLogs">Логи ядра</summary><pre id="logView"></pre></details>
+      <select id="profileSelect" data-i18n-title="popupConnection" disabled></select>
+      <div id="blank" class="blank" hidden>
+        <p data-i18n="popupEmptyHelp"></p>
+        <button class="primary" data-icon="plus" data-open="import" data-i18n="addConnection"></button>
+        <button class="text" data-open="help" data-i18n="obNoLinkSummary"></button>
+      </div>
+      <div class="middle" id="connectionMetrics" hidden>
+        <div class="row iprow">
+          <small data-i18n="proxyIp"></small>
+          <span id="exitIpValue" class="ip"></span>
+          <button id="recheckIp" class="icon" data-icon="refresh" data-i18n-title="checkIp"></button>
+        </div>
+        <div id="trafficStats" class="rates" hidden>
+          <div class="rate" data-icon="down">
+            <span class="visually-hidden" data-i18n="trafficDownload"></span><b id="downloadValue"></b
+            ><small id="downloadUnit"></small>
+          </div>
+          <div class="rate" data-icon="up">
+            <span class="visually-hidden" data-i18n="trafficUpload"></span><b id="uploadValue"></b
+            ><small id="uploadUnit"></small>
+          </div>
+        </div>
+        <small id="noMeter" data-i18n="noMeter" hidden></small>
+        <div class="spread meta">
+          <span id="trafficTotal"></span>
+          <span class="row" data-icon="clock" data-i18n-title="popupUptimeLabel"
+            ><time id="connectionUptimeValue"></time
+          ></span>
+        </div>
+      </div>
+      <div class="middle" id="serverInfo" hidden>
+        <div class="row"><small data-i18n="thServer"></small><span class="ellipsis" id="server"></span></div>
+        <div class="spread">
+          <small id="lastCheck" role="status"></small>
+          <button class="mini" id="testServer" data-icon="refresh" data-i18n="checkOneProfile"></button>
+        </div>
+      </div>
+      <div class="middle" id="notice" hidden>
+        <p id="statusLine" role="status" class="message"></p>
+        <progress id="progress" hidden></progress>
+        <div class="actions">
+          <button class="mini" id="retry" hidden></button>
+          <button class="text" id="details" hidden></button>
+        </div>
+      </div>
+      <button id="siteRule" class="site" aria-controls="siteView" hidden>
+        <span class="ellipsis" id="siteRuleLabel"></span>
+        <span class="row"><span id="routeLabel"></span><span data-icon="next"></span></span>
+      </button>
+      <section id="siteView" class="wide" aria-labelledby="siteHost" hidden>
+        <button id="siteBack" class="back" data-icon="previous" data-i18n="popupBack"></button>
+        <h2 id="siteHost"></h2>
+        <button class="rule" data-route="auto" data-i18n="routeAuto"></button>
+        <button class="rule" data-route="direct" data-i18n="siteRouteDirect"></button>
+        <button class="rule" data-route="proxy" data-i18n="siteRouteProxy"></button>
+        <p id="siteRuleStatus" class="hint" role="status"></p>
+      </section>
     </main>
-    <footer>
-      <a id="optionsLink" href="#" data-i18n="optionsLink">Профили и настройки →</a>
-      <div class="footer-row">
-        <div class="brand-attribution"><span>by</span><img class="brand-dark" src="../../assets/brand/magicmax-dark.svg" alt="MagicMax" width="80" height="24" /><img class="brand-light" src="../../assets/brand/magicmax-light.svg" alt="MagicMax" width="80" height="24" /></div>
-        <div class="theme-control"><label for="themeSelect" class="visually-hidden" data-i18n="themeLabel">Тема</label><select id="themeSelect"><option value="system" data-i18n="themeSystem">Системная</option><option value="light" data-i18n="themeLight">Светлая</option><option value="dark" data-i18n="themeDark">Тёмная</option></select></div>
-      </div>
+    <footer class="popup-footer">
+      <button id="clockWarning" class="text" data-open="diagnostics" data-i18n="clockWarning" hidden></button>
+      <span class="brand-attribution"
+        ><span>by</span
+        ><img class="brand-dark" src="../../assets/brand/magicmax-dark.svg" alt="MagicMax" width="80" /><img
+          class="brand-light"
+          src="../../assets/brand/magicmax-light.svg"
+          alt="MagicMax"
+          width="80"
+      /></span>
     </footer>
     <script type="module" src="popup.js"></script>
   </body>

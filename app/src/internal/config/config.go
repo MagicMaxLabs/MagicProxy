@@ -4,6 +4,7 @@ package config
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -268,7 +269,7 @@ func resolveHost(host string) (string, error) {
 	return "", fmt.Errorf("no addresses found for %q", host)
 }
 
-func buildWireGuardEndpoint(p *Profile) (obj, error) {
+func buildWireGuardEndpoint(p *Profile, resolvePeer bool) (obj, error) {
 	wg := p.WireGuard
 	if wg == nil || wg.PrivateKey == "" || wg.PeerPublicKey == "" {
 		return nil, fmt.Errorf("wireguard requires privateKey and peerPublicKey")
@@ -282,9 +283,13 @@ func buildWireGuardEndpoint(p *Profile) (obj, error) {
 	// that deadlocks ("WireGuard is not ready yet", verified on 1.13.14). Resolving
 	// here is also honest: WireGuard packets cannot be sent anywhere until this
 	// lookup happens, so it is unavoidable and must go out directly.
-	peerAddr, err := resolveHost(p.Server)
-	if err != nil {
-		return nil, err
+	peerAddr := p.Server
+	if resolvePeer {
+		var err error
+		peerAddr, err = resolveHost(p.Server)
+		if err != nil {
+			return nil, err
+		}
 	}
 	peer := obj{
 		"address":     peerAddr,
@@ -317,9 +322,12 @@ func buildWireGuardEndpoint(p *Profile) (obj, error) {
 // buildProxy returns the proxy outbound(s) and/or endpoint(s) for a profile.
 // Most protocols yield a single outbound tagged "proxy"; WireGuard yields an
 // endpoint (also tagged "proxy") instead.
-func buildProxy(p *Profile) (outbounds []obj, endpoints []obj, err error) {
+func buildProxy(p *Profile, resolvePeer bool) (outbounds []obj, endpoints []obj, err error) {
+	if p.Server == "" || p.Port == 0 {
+		return nil, nil, fmt.Errorf("profile is missing server/port")
+	}
 	if p.Type == "wireguard" {
-		ep, e := buildWireGuardEndpoint(p)
+		ep, e := buildWireGuardEndpoint(p, resolvePeer)
 		if e != nil {
 			return nil, nil, e
 		}
@@ -538,6 +546,21 @@ func buildProxy(p *Profile) (outbounds []obj, endpoints []obj, err error) {
 	return []obj{out}, nil, nil
 }
 
+// ConnectionFingerprint identifies effective connection settings, ignoring
+// display names and IDs. Keep the configured WireGuard hostname here: changing
+// DNS does not change the peer of an already running core.
+func ConnectionFingerprint(p *Profile) ([32]byte, error) {
+	outbounds, endpoints, err := buildProxy(p, false)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	encoded, err := json.Marshal([]any{outbounds, endpoints})
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(encoded), nil
+}
+
 // shadowTLSInner reports whether a protocol can sit behind a ShadowTLS detour.
 func shadowTLSInner(t string) bool {
 	switch t {
@@ -550,10 +573,7 @@ func shadowTLSInner(t string) bool {
 // Build produces a complete sing-box config for the profile with a mixed
 // (SOCKS5 + HTTP) inbound on the given port.
 func Build(p *Profile, in Inbound, routing Routing, logLevel string) ([]byte, error) {
-	if p.Server == "" || p.Port == 0 {
-		return nil, fmt.Errorf("profile is missing server/port")
-	}
-	proxyOuts, endpoints, err := buildProxy(p)
+	proxyOuts, endpoints, err := buildProxy(p, true)
 	if err != nil {
 		return nil, err
 	}

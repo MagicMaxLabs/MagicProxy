@@ -1,6 +1,7 @@
 // Песочница расширения: настоящие модули (parse, profiles, proxy,
 // service-worker) на Node с подменённым chrome.*. Словарь i18n — настоящий en.
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -66,7 +67,9 @@ const nativeLog = [];
 let corePort = 18500;
 let holdUpdate = false, finishUpdate = null;
 let coreUpdateApproved = true;
+let holdNextEnvironmentCheck;
 const hostState = { running: false, port: 0 };
+let legacyClockHost = false;
 let portListeners = [];
 function makePort() {
   const port = {
@@ -77,13 +80,38 @@ function makePort() {
       nativeLog.push(msg);
       const reply = (result, ok = true) =>
         setTimeout(() => portListeners.forEach((f) => f(ok ? { id: msg.id, ok: true, result } : { id: msg.id, ok: false, error: result })), 0);
+      if (legacyClockHost && ["browserClockStart", "browserClockStop"].includes(msg.type)) {
+        return reply("unknown request type: " + msg.type, false);
+      }
       switch (msg.type) {
         case "ping": return reply({ pong: true, coreUpdateApproved });
         case "version": return reply({ host: "0.2.0", singbox: "1.13.16" });
         case "status": return reply({ running: hostState.running, port: hostState.port, uptimeSec: 1 });
+        case "checkNetworkAdapter": return reply({ available: true });
+        case "networkAdapters": return reply({ names: ["Wi-Fi", "LAN 2"], ethernet: "LAN 2" });
+        case "test":
+          return msg.payload.profile.method === "not-a-cipher"
+            ? reply("invalid cipher", false)
+            : reply({ valid: true });
         case "checkConnection":
-          return reply(msg.payload.profile.id === "p1" ? { ip: "203.0.113.10", latencyMs: 120 } : { code: "probe_failed" });
-        case "start": hostState.running = true; hostState.port = msg.payload.inbound.port || corePort; return reply({ port: hostState.port });
+          if (msg.payload.timeZone && holdNextEnvironmentCheck) {
+            holdNextEnvironmentCheck(reply);
+            holdNextEnvironmentCheck = undefined;
+            return;
+          }
+          return reply(msg.payload.profile.id === "p1" ? {
+            ip: "203.0.113.10", latencyMs: 120,
+            ...(msg.payload.timeZone ? { timeZone: "Asia/Tokyo" } : {}),
+          } : { code: "probe_failed" });
+          case "browserClockStart": return reply({ active: true, reading: { zone: "Asia/Tokyo", offsetMinutes: 540 } });
+          case "browserClockStop": return reply({ active: false });
+          case "browserClockStatus": return reply({ active: true });
+        case "start":
+          if (msg.payload.profile.server === "cannot-start.example") return reply("core failed to start", false);
+          if (msg.payload.profile.bindInterface === "Broken adapter") return reply("core failed to start", false);
+          hostState.running = true;
+          hostState.port = msg.payload.inbound.port || corePort;
+          return reply({ port: hostState.port });
         case "stop": hostState.running = false; hostState.port = 0; return reply({ stopped: true });
         case "updateCore":
           if (holdUpdate) { finishUpdate = () => reply({updated:true,version:'1.13.16'}); return; }
@@ -100,7 +128,13 @@ function makePort() {
 const emitHostEvent = (event, payload) => portListeners.forEach((f) => f({ event, payload }));
 
 let messageListener = null;
-const tabs = { created: [], create(o) { this.created.push(o.url); } };
+const tabs = {
+  created: [], updated: [],
+  async create(o) { this.created.push(o.url); return { id: this.created.length }; },
+  async update(id, options) { this.updated.push({id, ...options}); },
+  async remove() {},
+  onRemoved: { addListener(fn) { this.fire = fn; } },
+};
 globalThis.chrome = {
   storage, alarms, action, tabs,
   i18n: { getMessage, getUILanguage: () => "en-US" },
@@ -121,6 +155,23 @@ chrome.proxy.settings.onChange = { addListener: () => {} };
 const send = (msg) => new Promise((res) => { messageListener(msg, null, res); });
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
+{
+  const { withDefaultAdapter } = await mod("/src/lib/schema.js");
+  const automatic = { name: "Wired", automatic: true };
+  const unsupported = [
+    { type: "wireguard" }, { type: "hysteria" }, { type: "hysteria2" }, { type: "tuic" },
+    { type: "vless", transport: { type: "quic" } }, { type: "shadowsocks", shadowtls: { version: 3 } },
+  ];
+  check("Auto keeps unsupported transports on the system route",
+    unsupported.every(p => !withDefaultAdapter(p, automatic).bindInterface));
+  check("An explicit binding is passed through for validation even on an unsupported transport",
+    unsupported.every(p => withDefaultAdapter({ ...p, bindInterface: "Manual" }, automatic).bindInterface === "Manual"));
+  check("Ethernet is inherited only when available and no override exists",
+    withDefaultAdapter({ type: "vless" }, automatic).bindInterface === "Wired"
+    && !withDefaultAdapter({ type: "socks" }, { name: "", automatic: true }).bindInterface
+    && !withDefaultAdapter({ type: "socks", bindInterface: "" }, automatic).bindInterface);
+}
+
 // === 1. parse.js =============================================================
 {
   const { parseLink, parseSubscription } = await mod("/src/lib/parse.js");
@@ -136,7 +187,7 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
     ['anytls://p@proxy.example:443?sni=peer.example','anytls'],
     ['hy2://p@proxy.example:443?obfs=salamander&obfs-password=obfs','hysteria2'],
     ['tuic://id:p@proxy.example:443?congestion_control=bbr','tuic'],
-    ['ssh://u:p@proxy.example:22','ssh'],
+    ['ssh://u:p@proxy.example:22?hostKey=ssh-ed25519%20fixture','ssh'],
     ['https://u:p@proxy.example:443?sni=peer.example','http'],
     ['socks5://u:p@proxy.example:1080','socks'],
   ];
@@ -145,6 +196,17 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   check("parse: SIP022 ss:// импортируется", sip022.method === "2022-blake3-aes-128-gcm" && sip022.password === "WTx1mmB6JR4EMOgbEJDlDg==", sip022);
   const b64 = Buffer.from("aes-256-gcm:pa:ss:word").toString("base64");
   const colon = parseLink(`ss://${b64}@h.example.com:8388#x`);
+  const legacy = parseLink(`ss://${btoa("aes-256-gcm:a:b@h.example.com:8388")}#legacy`);
+  check("Shadowsocks legacy links preserve credentials and port", legacy.password === "a:b" && legacy.port === 8388);
+  check("Shadowsocks links allow a slash after the port",
+    parseLink("ss://aes-256-gcm:demo@[2001:db8::1]:8388/?extra=1").port === 8388);
+  const pluginSubscription = parseSubscription(
+    "ss://aes-256-gcm:demo@h.example.com:8388/?plugin=obfs-local\nss://aes-256-gcm:demo@other.example:8388");
+  check("Unsupported Shadowsocks plugins are reported without importing broken profiles",
+    pluginSubscription.profiles.length === 1 && pluginSubscription.errors[0]?.error.includes("plugins"));
+  check("Standard HTTP and HTTPS proxy ports survive URL normalization",
+    parseLink("http://proxy.example:80").port === 80 && parseLink("http://proxy.example").port === 80
+    && parseLink("http://proxy.example:8080").port === 8080 && parseLink("https://proxy.example:443").port === 443);
   check("parse: пароль ss с двоеточиями цел", colon.password === "pa:ss:word", colon);
   const hy2 = parseLink("hysteria2://user:p%40ss@h.example.com:443/?sni=h.example.com#n");
   check("parse: hy2 user:pass не усечён", hy2.password === "user:p@ss", hy2);
@@ -156,9 +218,83 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   check("parse: подписка отделяет ошибки", sub.profiles.length === 1 && sub.errors.length === 1, sub);
 }
 
+// === Импорт HTTPS-подписки ==================================================
+{
+  const { readImport } = await mod("/src/lib/subscription.js");
+  const restored = await readImport(JSON.stringify([{id:"old", type:"socks", server:"restore.example", port:1080}]));
+  check("JSON import revalidates profiles and drops saved IDs", restored.profiles[0].server === "restore.example"
+    && !Object.hasOwn(restored.profiles[0], "id"));
+  let rejectedJson = false;
+  try { await readImport('[{"type":"socks","server":"first.example","port":1080},{}]'); }
+  catch { rejectedJson = true; }
+  check("A malformed JSON tail aborts the whole import", rejectedJson);
+  const url = "https://subscriptions.example/?token=synthetic";
+  const originalFetch = globalThis.fetch;
+  const originalPermissions = chrome.permissions;
+  const permissions = [];
+  const requests = [];
+  let allowed = true;
+  let response = () => new Response(Buffer.from("socks5://example.test:1080\ninvalid\n").toString("base64"));
+  chrome.permissions = { async request(request) { permissions.push(request); return allowed; } };
+  globalThis.fetch = async (target, options) => {
+    requests.push({ target: String(target), options });
+    return response();
+  };
+  async function importError(input = url) {
+    try { await readImport(input); }
+    catch (error) { return error.message; }
+    return "";
+  }
+  try {
+    const read = await readImport(url);
+    check("HTTPS subscription downloads from one approved host and parses usable links",
+      permissions[0].origins.join(",") === "https://subscriptions.example/*"
+      && requests[0].target === url && requests[0].options.credentials === "omit"
+      && requests[0].options.redirect === "manual" && requests[0].options.referrerPolicy === "no-referrer"
+      && read.profiles[0]?.server === "example.test" && read.errors[0]?.lineNumber === 2);
+    const manual = await readImport("https://proxy.example:8443?sni=proxy.example\nsocks5://another.example:1080");
+    check("Pasted links including an HTTPS proxy still import without any request",
+      manual.profiles.length === 2 && requests.length === 1 && permissions.length === 1);
+    allowed = false;
+    check("Denied permission or an HTTP subscription sends no request",
+      /Allow access/.test(await importError()) && /HTTPS/.test(await importError("http://subscriptions.example/sub"))
+      && requests.length === 1);
+    allowed = true;
+    response = () => Response.redirect("https://elsewhere.example/sub");
+    check("A redirected subscription does not request the second host", /redirects/.test(await importError()));
+    response = () => new Response("<html>sign in</html>");
+    check("HTML responses fail without quoting their content", /did not return/.test(await importError()));
+    response = () => new Response("socks5://example.test:1080\n", { headers: { "content-length": 3_000_000 } });
+    const oversizedHeader = await importError();
+    response = () => new Response(new Uint8Array(2_097_153));
+    check("Download rejects declared and streamed oversize responses",
+      /too large/.test(oversizedHeader) && /too large/.test(await importError()));
+    response = () => { throw new TypeError("fetch failed: " + url); };
+    const failed = await importError();
+    check("Network failure hides the subscription token", /Could not connect/.test(failed) && !failed.includes("synthetic"));
+    const cancelled = new AbortController();
+    const before = requests.length;
+    const pending = readImport(url, cancelled.signal).catch(e => e.name);
+    cancelled.abort();
+    check("Closing import during permission approval prevents download",
+      await pending === "AbortError" && requests.length === before);
+    const downloading = new AbortController();
+    response = () => {
+      downloading.abort();
+      return new Response("socks5://example.test:1080");
+    };
+    const interrupted = await readImport(url, downloading.signal).catch(e => e.name);
+    check("Cancelled subscription ignores a late successful response",
+      interrupted === "AbortError" && requests.at(-1).options.signal.aborted);
+  } finally {
+    globalThis.fetch = originalFetch;
+    chrome.permissions = originalPermissions;
+  }
+}
+
 // === 2. profiles.js: дедупликация импорта ===================================
 {
-  const { importProfiles, listProfiles, configureProfileStoreWorker } = await mod("/src/lib/profiles.js");
+  const { importProfiles, listProfiles, saveProfile, configureProfileStoreWorker } = await mod("/src/lib/profiles.js");
   configureProfileStoreWorker();
   store.delete("profiles");
   const batch = [
@@ -170,6 +306,38 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   check("import: первый добавляет 2", first.added.length === 2 && first.skipped === 0, first);
   check("import: повтор пропускает 2 (дедуп)", second.added.length === 0 && second.skipped === 2, second);
   check("import: в хранилище ровно 2", (await listProfiles()).length === 2);
+
+  const { parseSubscription } = await mod("/src/lib/parse.js");
+  const { importErrorSummary } = await mod("/src/lib/errors.js");
+  const pinnedKey = "ssh-ed25519 fixture+value=";
+  const subscription = [
+    "ssh://u:p@missing-key.example",
+    "",
+    "socks5://good.example:1080",
+    "ssh://u:p@pinned.example?hostKey=" + encodeURIComponent(pinnedKey),
+    "vless://missing-id.example:443",
+    "unlisted://u:private-audit-value@unknown.example",
+    "vmess://" + Buffer.from("private-audit-value is not JSON").toString("base64"),
+  ].join("\n");
+  const { profiles, errors } = parseSubscription(Buffer.from(subscription).toString("base64"));
+  const imported = await importProfiles(profiles);
+  const rejectedRows = errors.map(e => e.lineNumber);
+  check("Mixed subscription imports SOCKS and SSH with its trusted host key",
+    imported.added.length === 2 && imported.added.some(p => p.type === "socks" && p.server === "good.example")
+    && imported.added.some(p => p.type === "ssh" && p.hostKey === pinnedKey));
+  const summary = importErrorSummary(errors);
+  check("Unpinned SSH and invalid profiles report original line numbers without showing credentials",
+    rejectedRows.join(",") === "1,5,6,7" && summary.includes("Line 1") && summary.includes("hostKey")
+    && summary.includes("Line 5") && summary.includes("Line 6") && summary.includes("Line 7")
+    && !summary.includes("u:p") && !JSON.stringify(errors).includes("private-audit-value"));
+  const sshJson = { type: "ssh", server: "ssh.example", port: 22, username: "test",
+    privateKey: "test client key", hostKey: pinnedKey };
+  const savedSSH = await saveProfile(sshJson);
+  let unpinnedRefused = false;
+  try { await saveProfile({ ...sshJson, hostKey: "" }); }
+  catch (error) { unpinnedRefused = error.code === "invalid_profile"; }
+  check("JSON editor supports SSH key authentication and still requires a server host key",
+    savedSSH.hostKey === pinnedKey && savedSSH.privateKey === sshJson.privateKey && unpinnedRefused);
 }
 
 // === 3. proxy.js: PAC, wildcard, WebRTC, откат ===============================
@@ -179,6 +347,57 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   const pac = proxySetting.value;
   check("proxy: режим правил ставит PAC с mandatory", pac.mode === "pac_script" && pac.pacScript.mandatory === true, pac);
   check("proxy: *.youtube.com дополнен корнем", pac.pacScript.data.includes('"youtube.com"'), pac.pacScript.data.slice(0, 200));
+  const rules = { proxyDomains: ["MiXeD.example", "Пример。рф.", "*.Group．example"],
+    directDomains: ["*.НАПРЯМУЮ｡рф.", "skip.group.example"] };
+  const directIDN = new URL("http://напрямую.рф").hostname;
+  const proxyIDN = new URL("http://пример.рф").hostname;
+  const selective = await proxy.apply({mode:"rules", port:18500, rules});
+  const pacContext = {
+    dnsDomainIs: (host, suffix) => host.endsWith(suffix),
+    shExpMatch: (host, pattern) => pattern.startsWith("*.") ? host.endsWith(pattern.slice(1)) : host === pattern,
+    isPlainHostName: host => !host.includes("."),
+  };
+  const route = runInNewContext(selective.config.pacScript.data + "\nFindProxyForURL", pacContext);
+  const proxied = ["mixed.example", proxyIDN, proxyIDN + ".", "www." + proxyIDN, "group.example", "deep.group.example."];
+  const direct = ["outside.example", "skip.group.example", "www.skip.group.example.", directIDN, "www." + directIDN + "."];
+  check("PAC routes canonical IDNs, base domains and subdomains, and gives direct rules precedence",
+    proxied.every(host => route("http://" + host, host) === "SOCKS5 127.0.0.1:18500")
+    && direct.every(host => route("http://" + host, host) === "DIRECT"));
+  check("Popup routes agree with PAC for direct, selective, nested and international domains",
+    proxied.every(host => proxy.routeForSite(host, {...rules, mode:"rules"}) === "proxy") &&
+    direct.every(host => proxy.routeForSite(host, {...rules, mode:"rules"}) === "direct"));
+  check("Popup gives an exact site rule precedence and avoids guessing native exceptions",
+    proxy.routeForSite("skip.group.example", {...rules, siteRoutes:{"skip.group.example":"proxy"}}) === "proxy" &&
+    proxy.routeForSite("other.example", {mode:"all", bypass:["<local>"]}) === null);
+  const nativeBypass = ["10.0.0.0/8", "https://only.example:8443", "*.legacy.example"];
+  const fixed = await proxy.apply({mode:"all", port:18500, rules, bypass:nativeBypass});
+  const bypass = fixed.config.rules.bypassList;
+  check("Fixed mode applies the same direct domains and preserves native Chrome bypass patterns",
+    [...nativeBypass, directIDN, directIDN + ".", "*." + directIDN, "*." + directIDN + ".", "skip.group.example", "*.skip.group.example"].every(item => bypass.includes(item))
+    && !bypass.includes("legacy.example"));
+  const { config: quickAll } = await proxy.apply({ mode: "all", port: 18500, rules: {
+    directDomains: ["group.example"],
+    proxyDomains: ["unused.example"],
+    siteRoutes: { "force.group.example": "proxy", "direct.example": "direct" },
+  } });
+  const routeAll = runInNewContext(quickAll.pacScript.data + "\nFindProxyForURL", pacContext);
+  check("Quick site rules override the exact host and keep All Traffic mode for other sites",
+    routeAll("", "force.group.example.") === "SOCKS5 127.0.0.1:18500"
+    && routeAll("", "sibling.group.example") === "DIRECT"
+    && routeAll("", "direct.example") === "DIRECT"
+    && routeAll("", "unlisted.example") === "SOCKS5 127.0.0.1:18500");
+  const { config: quickRules } = await proxy.apply({ mode: "rules", port: 18500, rules: {
+    proxyDomains: ["group.example"], siteRoutes: { "force.example": "proxy", "skip.group.example": "direct" },
+  } });
+  const routeRules = runInNewContext(quickRules.pacScript.data + "\nFindProxyForURL", pacContext);
+  check("Quick proxy rules do not change the default of selected-sites mode",
+    routeRules("", "force.example") === "SOCKS5 127.0.0.1:18500"
+    && routeRules("", "skip.group.example") === "DIRECT"
+    && routeRules("", "unlisted.example") === "DIRECT");
+  check("Quick site rules accept canonical browser hostnames, not local or internal pages",
+    proxy.siteHostname("https://пример.рф./path?token=sample") === proxyIDN
+    && ["chrome://settings", "file:///test", "http://127.0.0.1", "http://test.localhost", "http://server"]
+      .every(url => !proxy.siteHostname(url)));
   check("proxy: WebRTC-политика включена вместе с прокси", webrtcSetting.value === "disable_non_proxied_udp" && r.webrtcGuarded === true, webrtcSetting);
   await proxy.clear();
   check("proxy: clear снимает и прокси, и WebRTC", proxySetting.value === undefined && webrtcSetting.value === undefined);
@@ -195,12 +414,23 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 // === 4. service-worker.js ====================================================
 {
   store.set("profiles", [
-    { id: "p1", type: "socks", server: "127.0.0.1", port: 1080 },
+    { id: "p1", name: "Test proxy", type: "socks", server: "127.0.0.1", port: 1080 },
     { id: "p2", type: "socks", server: "127.0.0.2", port: 1080 },
   ]);
   store.set("activeProfileId", "p1");
   await mod("/src/background/service-worker.js");
   await tick();
+  const inactiveEnvironment = await send({ cmd: "checkActiveEnvironment" });
+  check("Environment does not probe a proxy while off",
+    inactiveEnvironment.data.code === "probe_environment_inactive"
+    && !nativeLog.some((msg) => msg.type === "checkConnection"));
+  const offPopup = await send({ cmd: "state", checkActive: true });
+  check("Opening the popup while off does not probe any connection",
+    !offPopup.data.connectionCheck && !nativeLog.some(msg => msg.type === "checkConnection"));
+  check("Clock trial is refused with proxy off",
+    !(await send({ cmd: "browserClockStart", zone: "Asia/Tokyo", dataDir: "C:/test" })).ok
+    && !nativeLog.some(msg => msg.type === "browserClockStart"));
+  check("Clock controls stay inactive when off", (await send({ cmd: "browserClockStatus" })).data.connected === false);
 
   // enable: конфиг применён, WebRTC включён, бейдж «ON» (текстовый фолбэк).
   const en = await send({ cmd: "enable" });
@@ -211,14 +441,65 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   check("sw: бейдж ON", action.badge === "ON", action);
   const started = nativeLog.filter((m) => m.type === "start");
   check("sw: ядру ушёл профиль p1", started.at(-1).payload.profile.id === "p1");
-  check("Automatic connection checks require opt-in",
-    !nativeLog.some(m => m.type === "checkConnection" && m.payload.activeOnly));
-  store.set("autoConnectionCheck", true);
+  check("First start automatically uses the preferred physical Ethernet and checks the active proxy",
+    started.at(-1).payload.profile.bindInterface === "LAN 2"
+    && nativeLog.some(m => m.type === "checkConnection" && m.payload.activeOnly && m.payload.profile.bindInterface === "LAN 2"));
   alarms.onAlarm.fire({ name: alarms.created.at(-1)[0] });
   await tick();
   const activeCheck = (await send({ cmd: "state" })).data.connectionCheck;
-  check("sw: active connection is checked after opt-in", activeCheck?.ip === "203.0.113.10"
+  check("sw: default checks cache the active IP", activeCheck?.ip === "203.0.113.10"
     && nativeLog.some(m => m.type === "checkConnection" && m.payload.activeOnly));
+  const manualProbe = await send({ cmd: "checkActiveNow" });
+  const manualRequest = nativeLog.findLast(msg => msg.type === "checkConnection");
+  check("Manual IP refresh checks the active proxy without sending the IP for time zone lookup",
+    manualProbe.data.ip === "203.0.113.10" && manualRequest.payload.activeOnly && !manualRequest.payload.timeZone);
+  const environment = await send({ cmd: "checkActiveEnvironment" });
+  check("Environment uses only the live proxy",
+    environment.data.ip === "203.0.113.10" && environment.data.profileName === "Test proxy"
+    && environment.data.timeZone === "Asia/Tokyo"
+    && nativeLog.findLast((msg) => msg.type === "checkConnection")?.payload.activeOnly === true
+    && nativeLog.findLast((msg) => msg.type === "checkConnection")?.payload.timeZone === true);
+  const checkedStatus = (await send({ cmd: "browserClockStatus" })).data;
+  check("Clock status identifies the last probe without disclosing its IP",
+    checkedStatus.connected && checkedStatus.geoClockId === environment.data.geoClockId && !checkedStatus.ip);
+  const wrongZone = await send({ cmd: "browserClockStart", zone: "Europe/London", geoClockId: environment.data.geoClockId });
+  check("GeoIP selection must match the measured zone", !wrongZone.ok && !nativeLog.some(m => m.type === "browserClockStart"));
+  const clock = await send({ cmd: "browserClockStart", zone: "Asia/Tokyo", dataDir: "C:/test", geoClockId: environment.data.geoClockId });
+  check("Clock trial confirms native reading and navigates its marked tab",
+    clock.data?.zone === "Asia/Tokyo"
+    && nativeLog.findLast(msg => msg.type === "browserClockStart")?.payload.marker === tabs.created.at(-1)
+    && tabs.updated.at(-1)?.url === "https://www.browserscan.net/ru/timezone");
+  const marker = tabs.created.at(-1);
+  const timeout = () => portListeners.forEach(listener => listener({
+    event: "browserClockEnded", payload: { marker, reason: "browser_clock_timeout" },
+  }));
+  timeout();
+  const stoppedClock = (await send({ cmd: "browserClockStatus" })).data;
+  const popupState = (await send({ cmd: "state" })).data;
+  check("Clock timeout leaves proxy running and reveals no directory", popupState.running
+    && popupState.clockFailure && stoppedClock.failure && !stoppedClock.reading
+    && stoppedClock.retryZone === "Asia/Tokyo" && !JSON.stringify(stoppedClock).includes("C:/test"));
+  const retried = await send({ cmd: "browserClockRetry", zone: "Europe/London" });
+  timeout();
+  const restoredClock = (await send({ cmd: "browserClockStatus" })).data;
+  check("Retry verifies the original zone on a fresh tab and ignores delayed events",
+    retried.data?.zone === "Asia/Tokyo" && tabs.created.at(-1) !== marker
+    && nativeLog.findLast(m => m.type === "browserClockStart").payload.zone === "Asia/Tokyo"
+    && restoredClock.reading && !restoredClock.failure && !(await send({ cmd: "browserClockRetry" })).ok);
+  await send({ cmd: "browserClockStop" });
+  const pendingTrial = new Promise(resolve => messageListener({
+    cmd: "browserClockStart", zone: "Asia/Tokyo", dataDir: "C:/test",
+  }, { tab: { id: 901, windowId: 2 } }, resolve));
+  // The native reply runs on a timer, so wait only for the request to be sent.
+  for (let i = 0; i < 20 && nativeLog.filter(m => m.type === "browserClockStart").length < 3; i++) {
+    await Promise.resolve();
+  }
+  const lastNavigation = tabs.updated.length;
+  tabs.onRemoved.fire(901);
+  check("Closing the diagnostics tab cancels pending approval before navigation",
+    !(await pendingTrial).ok && tabs.updated.length === lastNavigation
+    && nativeLog.at(-1).type === "browserClockStop");
+  await send({ cmd: "browserClockStart", zone: "Asia/Tokyo", dataDir: "C:/test" });
   const manualCheck = await send({ cmd: "checkConnection", profileId: "p2" });
   check("sw: failure of an inactive profile does not change the active proxy",
     manualCheck.data.code === "probe_failed" && store.get("desired").profileId === "p1"
@@ -231,25 +512,130 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   check("sw: keepalive does not repeat a fresh check",
     nativeLog.filter(m => m.type === "checkConnection").length === recentCheckCount);
   const realNow = Date.now;
+  // A bound connection validates the adapter before starting the async probe.
+  // Wait for the result to be committed before advancing the synthetic clock.
+  async function waitForCheckSince(since) {
+    const deadline = realNow() + 2000;
+    do {
+      const { data } = await send({ cmd: "state" });
+      if (data.connectionCheck?.checkedAt >= since) return;
+      await tick(10);
+    } while (realNow() < deadline);
+    throw new Error("No fresh active connection result");
+  }
   try {
     Date.now = () => realNow() + 125000;
+    const since = Date.now();
     alarms.onAlarm.fire(keepalive);
-    await tick();
+    await waitForCheckSince(since);
     check("sw: keepalive refreshes an expired check",
       nativeLog.filter(m => m.type === "checkConnection").length === recentCheckCount + 1);
   } finally {
     Date.now = realNow;
   }
 
+  store.set("autoConnectionCheck", false);
+  const beforePopupCheck = nativeLog.filter(msg => msg.type === "checkConnection").length;
+  try {
+    Date.now = () => realNow() + 250000;
+    const since = Date.now();
+    alarms.onAlarm.fire(keepalive);
+    await tick();
+    check("Explicit opt-out suppresses the expired background check",
+      nativeLog.filter(msg => msg.type === "checkConnection").length === beforePopupCheck);
+    await Promise.all([send({ cmd: "state", checkActive: true }), send({ cmd: "state", checkActive: true })]);
+    await waitForCheckSince(since);
+    const popup = await send({ cmd: "state", checkActive: true });
+    const probes = nativeLog.filter(msg => msg.type === "checkConnection");
+    check("The open popup refreshes an expired connection result once with background checks off",
+      popup.data.connectionCheck?.ip === "203.0.113.10" && probes.length === beforePopupCheck + 1
+      && probes.at(-1)?.payload.activeOnly === true);
+  } finally {
+    Date.now = realNow;
+  }
+
+  async function pauseEnvironmentCheck() {
+    const posted = new Promise(resolve => { holdNextEnvironmentCheck = resolve; });
+    const result = send({ cmd: "checkActiveEnvironment" });
+    return { result, reply: await posted };
+  }
+  const validProbe = { ip: "203.0.113.10", latencyMs: 120, timeZone: "Asia/Tokyo" };
+  store.set("autoConnectionCheck", false);
+  const stableProbe = await pauseEnvironmentCheck();
+  await alarms.onAlarm.fire(keepalive);
+  stableProbe.reply(validProbe);
+  const stableResult = await stableProbe.result;
+  check("Keepalive preserves an in-flight manual environment check with automatic checks off",
+    stableResult.data?.ip === validProbe.ip && stableResult.data?.timeZone === validProbe.timeZone);
+
+  const oldProbe = await pauseEnvironmentCheck();
   // смена профиля на ходу: ядро перезапущено под p2.
   const sw = await send({ cmd: "setProfile", profileId: "p2" });
+  oldProbe.reply(validProbe);
+  check("An in-flight environment check is discarded after a real profile switch",
+    (await oldProbe.result).data?.code === "probe_changed");
+  store.set("autoConnectionCheck", true);
   await tick();
   const starts = nativeLog.filter((m) => m.type === "start");
   check("sw: смена профиля перезапускает ядро под p2",
     sw.ok && sw.data.switched === true && starts.at(-1).payload.profile.id === "p2", { sw, last: starts.at(-1)?.payload?.profile });
+  const lastClockStart = nativeLog.findLastIndex(m => m.type === "browserClockStart");
+  const lastClockStop = nativeLog.findLastIndex(m => m.type === "browserClockStop");
+  check("Switching profiles stops the old timezone before starting the new core",
+    lastClockStop > lastClockStart && lastClockStop < nativeLog.findLastIndex(m => m.type === "start"));
+  const staleGeo = await send({ cmd: "browserClockStart", zone: "Asia/Tokyo", dataDir: "C:/test", geoClockId: environment.data.geoClockId });
+  check("An IP-derived timezone from a previous proxy cannot start a trial",
+    Boolean(environment.data.geoClockId) && !staleGeo.ok
+    && nativeLog.findLastIndex(m => m.type === "browserClockStart") === lastClockStart);
+
+  legacyClockHost = true;
+  const clockRequest = { cmd: "browserClockStart", zone: "Asia/Tokyo", dataDir: "C:/test" };
+  const oldClock = await send(clockRequest);
+  const oldClockStatus = await send({ cmd: "browserClockStatus" });
+  check("Legacy Windows companion requests an update and clears pending clock state",
+    !oldClock.ok && /latest MagicProxy Windows companion/.test(oldClock.error)
+    && !oldClockStatus.data.pending && nativeLog.at(-1).type === "browserClockStart");
+  legacyClockHost = false;
+  check("Clock trial can be retried after updating the Windows companion", (await send(clockRequest)).ok);
+  await send({ cmd: "browserClockStop" });
+
+  const startsBeforeSiteRule = nativeLog.filter(msg => msg.type === "start").length;
+  const quickRule = (host, route) => send({ cmd: "profileMutation", operation: "siteRoute", payload: { host, route } });
+  const [directRule, proxyRule] = await Promise.all([
+    quickRule("direct.example", "direct"), quickRule("force.example", "proxy"),
+  ]);
+  const routingSave = await send({ cmd: "profileMutation", operation: "routing", payload: { mode: "all", directDomains: ["parent.example"] } });
+  check("Quick rules persist atomically, survive options edits, and reuse the running core",
+    directRule.data.applied && proxyRule.data.applied && routingSave.ok
+    && store.get("routing").siteRoutes["direct.example"] === "direct"
+    && store.get("routing").siteRoutes["force.example"] === "proxy"
+    && nativeLog.filter(msg => msg.type === "start").length === startsBeforeSiteRule);
+  const changedQuickRule = await quickRule("direct.example", "proxy");
+  const unsafeRule = await quickRule("example.com/with-path", "direct");
+  const incompatible = await send({ cmd: "profileMutation", operation: "routing", payload: { bypass: ["10.0.0.0/8"] } });
+  check("A site has one route, and invalid hosts or incompatible legacy bypass do not change storage",
+    changedQuickRule.ok && !unsafeRule.ok && !incompatible.ok
+    && store.get("routing").siteRoutes["direct.example"] === "proxy" && !store.get("routing").bypass.length);
+  await quickRule("direct.example", null);
+  await quickRule("force.example", null);
+  check("Removing the last quick rule restores fixed-server configuration",
+    Object.keys(store.get("routing").siteRoutes).length === 0 && proxySetting.value.mode === "fixed_servers");
 
   const edited = await send({cmd:'profileMutation', operation:'save', payload:{id:'p2',type:'socks',server:'changed.example',port:1080}});
   check('Editing active profile applies new config with same ID', edited.ok && nativeLog.filter(m => m.type === 'start').at(-1).payload.profile.server === 'changed.example');
+  const beforeRejectedEdit = nativeLog.length;
+  const rejectedEdit = await send({cmd:'profileMutation', operation:'save', payload:{
+    id:'p2', type:'shadowsocks', server:'changed.example', port:443, method:'not-a-cipher', password:'dummy',
+  }});
+  check("A config rejected by the core leaves the active connection running",
+    !rejectedEdit.ok && hostState.running && store.get('profiles').find(p => p.id === 'p2').type === 'socks'
+    && !nativeLog.slice(beforeRejectedEdit).some(m => m.type === 'stop' || m.type === 'start'));
+  const failedStart = await send({cmd:'profileMutation', operation:'save', payload:{
+    id:'p2', type:'socks', server:'cannot-start.example', port:1080,
+  }});
+  check("An active edit that fails after validation restores the previous connection",
+    !failedStart.ok && hostState.running && store.get('profiles').find(p => p.id === 'p2').server === 'changed.example'
+    && nativeLog.findLast(m => m.type === 'start').payload.profile.server === 'changed.example');
   const simultaneous = await Promise.all(['a','b'].map(id => send({cmd:'profileMutation',operation:'save',payload:{id,type:'socks',server:id+'.example',port:1080}})));
   check('Concurrent worker mutations preserve both writes', simultaneous.every(r => r.ok) && store.get('profiles').some(p => p.id === 'a') && store.get('profiles').some(p => p.id === 'b'));
   const before = JSON.stringify(store.get('profiles'));
@@ -267,7 +653,7 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   await tick();
   const logs = (await send({ cmd: "logs" })).data;
   check("sw: безвредный ERROR отфильтрован", !logs.some((l) => l.line.includes("WSAECONNABORTED")), logs);
-  check("sw: TUN-подсказка подменена переводом", logs.some((l) => l.line.startsWith("MagicProxy: active TUN adapter detected (Mihomo).") && l.line.includes("bypass list")), logs.map((l) => l.line));
+  check("sw: TUN-подсказка подменена переводом", logs.some((l) => l.line.startsWith("MagicProxy: active TUN adapter detected (Mihomo).") && l.line.includes("may affect")), logs.map((l) => l.line));
 
   coreUpdateApproved = undefined;
   const beforeLegacyUpdate = nativeLog.length;
@@ -326,8 +712,43 @@ const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
   const blockedState = await send({cmd:'state'});
   await tick();
   check('Popup polling respects persistent recovery exhaustion', blockedState.ok && blockedState.data.retryRequired && nativeLog.filter(msg => msg.type === 'start').length === startsBefore);
+  await send({cmd:'disable'});
+  const offState = (await send({cmd:'state'})).data;
+  check('OFF after recovery exhaustion clears the retry warning', !offState.on && !offState.retryRequired && !offState.lastError);
   const manualRetry = await send({cmd:'enable',profileId:'p2'});
   check('Manual enable resets the recovery budget and restarts', manualRetry.ok && hostState.running && store.get('recovery').attempts === 0);
+
+  const setAdapter = name => send({ cmd: "profileMutation", operation: "defaultAdapter", payload: name });
+  const lastTestProfile = type => nativeLog.findLast(msg => msg.type === type)?.payload.profile;
+  await setAdapter("");
+  check("An explicit system route overrides automatic Ethernet", store.get("defaultAdapter") === ""
+    && !lastTestProfile("start").bindInterface);
+  await setAdapter(null);
+  check("Automatic selection can be restored", store.get("defaultAdapter") === null
+    && lastTestProfile("start").bindInterface === "LAN 2");
+  const adapterSaved = await setAdapter("Ethernet");
+  check("Changing the shared adapter reopens an active inheriting connection without rewriting its profile",
+    adapterSaved.ok && store.get("defaultAdapter") === "Ethernet" && hostState.running
+    && lastTestProfile("start")?.bindInterface === "Ethernet"
+    && !Object.hasOwn(store.get("profiles").find(p => p.id === "p2"), "bindInterface"));
+  await send({ cmd: "checkActiveEnvironment" });
+  const inheritedProbe = lastTestProfile("checkConnection")?.bindInterface;
+  await send({ cmd: "checkConnection", profileId: "p1" });
+  check("Connection checks and active environment checks inherit the selected adapter",
+    inheritedProbe === "Ethernet" && lastTestProfile("checkConnection")?.bindInterface === "Ethernet");
+  const failedAdapter = await setAdapter("Broken adapter");
+  check("Failed change rolls back the previously working default adapter",
+    !failedAdapter.ok && store.get("defaultAdapter") === "Ethernet"
+    && hostState.running && lastTestProfile("start")?.bindInterface === "Ethernet");
+  const activeProfile = store.get("profiles").find(p => p.id === "p2");
+  for (const [choice, nextDefault] of [["Wi-Fi", "Ethernet 2"], ["", "Ethernet 3"]]) {
+    const savedOverride = await send({ cmd: "profileMutation", operation: "save", payload: { ...activeProfile, bindInterface: choice } });
+    const starts = nativeLog.filter(msg => msg.type === "start").length;
+    const defaultChanged = await setAdapter(nextDefault);
+    check(`A profile with ${choice || "the system route"} ignores changes to the shared adapter`,
+      savedOverride.ok && defaultChanged.ok && lastTestProfile("start")?.bindInterface === (choice || undefined)
+      && nativeLog.filter(msg => msg.type === "start").length === starts);
+  }
   const deleted = await send({cmd:'profileMutation',operation:'delete',payload:'p2'});
   check('Deleting active profile immediately disables its core and proxy', deleted.ok && !store.get('desired').on && !hostState.running && proxySetting.value === undefined && !store.get('activeProfileId'));
 

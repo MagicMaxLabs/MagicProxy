@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache: false
       - name: Extension regression and static checks
         shell: pwsh
@@ -27,28 +27,17 @@ jobs:
         shell: pwsh
         run: |
           ./dev/scripts/pack-extension.ps1
-          python dev/tests/package_check.py dev/builds/extension/MagicProxy-extension-store.zip
+          python dev/tests/package_check.py dev/builds/extension/MagicProxy-Chrome-Web-Store-0.4.1.zip
           if ($LASTEXITCODE -ne 0) { throw 'Store package validation failed' }
-      - name: Build core candidate and check policy
+      - name: Unit tests without a runtime (full protocol matrix runs in release.yml)
         shell: pwsh
         run: |
-          ./dev/scripts/build-core-candidate.ps1 -OutputDirectory app/bin
-          python dev/tests/policy_check.py
-          if ($LASTEXITCODE -ne 0) { throw 'Core policy check failed' }
-      - name: Host tests and isolated runtime
-        shell: pwsh
-        run: |
-          Push-Location app/src
-          try {
-            go vet ./...
-            if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
-            go test -count=1 ./...
-            if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
-            go build -trimpath -o ../bin/magicproxy-host.exe ./cmd/host
-            if ($LASTEXITCODE -ne 0) { throw 'Host build failed' }
-          } finally { Pop-Location }
-          python dev/tests/native_acceptance.py --host app/bin/magicproxy-host.exe
-          if ($LASTEXITCODE -ne 0) { throw 'Native runtime acceptance failed' }
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location app/src
+          go mod verify
+          go vet ./...
+          go test -count=1 -skip '^(TestBuildAllProtocols|TestTransportMatrix)$' ./...
+          go build -trimpath -o ../bin/magicproxy-host.exe ./cmd/host
       - name: Host security review
         shell: pwsh
         run: |

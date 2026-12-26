@@ -1,11 +1,4 @@
-; Inno Setup script for MagicProxy — bundles the native host + sing-box and
-; registers the native-messaging host per user (no admin required).
-;
-; Build:  iscc app\installer\magicproxy.iss   (expects app\bin\*.exe present)
-; Produces: dev\builds\installer\MagicProxy-Setup.exe
-;
-; Silent install:  MagicProxy-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES
-
+; Public Windows release. Build with dev/scripts/release.py.
 #define AppName "MagicProxy"
 ; CI passes the tag: ISCC /DAppVersion=1.2.3 . The default is only for local builds.
 #ifndef AppVersion
@@ -17,8 +10,9 @@
 #ifndef RegistryRoot
   #define RegistryRoot "Software"
 #endif
-#ifndef CoreFile
-  #define CoreFile "sing-box.exe"
+#define CoreFile "magicproxy-core.exe"
+#ifndef CoreSHA
+  #error Expected verified MagicCore SHA-256
 #endif
 #define HostName "com.magicproxy.host"
 
@@ -37,16 +31,14 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 OutputDir=..\..\dev\builds\installer
-OutputBaseFilename=MagicProxy-Setup
+OutputBaseFilename=MagicProxy-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 DisableDirPage=yes
 UninstallDisplayName={#AppName}
-; Upgrading over a running host: let Inno close it, but do NOT restart it. A native
-; messaging host relaunched standalone has no stdin to reach EOF on, so it never
-; exits and re-locks the exe for the next upgrade.
-CloseApplications=yes
+; Never close browser or network processes automatically.
+CloseApplications=no
 CloseApplicationsFilter=*.exe
 RestartApplications=no
 
@@ -58,14 +50,9 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 Source: "..\bin\magicproxy-host.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\bin\{#CoreFile}";        DestDir: "{app}"; Flags: ignoreversion
 Source: "com.magicproxy.host.json";          DestDir: "{app}"; Flags: ignoreversion
-; GPLv3 obligations for the bundled sing-box binary: the licence text and the
-; pointer to the corresponding source must travel with the binary we convey.
-Source: "..\third-party\sing-box\LICENSE";     DestDir: "{app}\third-party\sing-box"; Flags: ignoreversion
-Source: "..\third-party\sing-box\GPL-3.0.txt"; DestDir: "{app}\third-party\sing-box"; Flags: ignoreversion
-Source: "..\third-party\sing-box\README.md";   DestDir: "{app}\third-party\sing-box"; Flags: ignoreversion
-Source: "..\third-party\sing-box\VERSION";     DestDir: "{app}\third-party\sing-box"; Flags: ignoreversion
-Source: "..\third-party\sing-box\DISTRIBUTION-STATUS"; DestDir: "{app}\third-party\sing-box"; Flags: ignoreversion
+; ExtractTemporaryFile matches by basename. Keep the product license first.
 Source: "..\..\LICENSE";                          DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\MagicCore\*"; DestDir: "{app}\MagicCore"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Registry]
 ; Register the native-messaging host for every Chromium browser (HKCU, per-user).
@@ -85,18 +72,18 @@ Name: "openextension"; Description: "{cm:OpenExtensionPage}"; Flags: checkedonce
 [Run]
 ; Hands the user from "installed" to the extension. Without this the wizard just
 ; ends and nothing tells them the browser half still has to be added.
-; Points straight at the Web Store listing, published 11 Aug 2026. The listing is
-; unlisted, so store search will not find it — the link is the only way in, which is
-; exactly what this task hands the user.
-Filename: "https://chromewebstore.google.com/detail/gpkpglcfdlodjbabgjackonmfpemaomg"; \
+; The release page contains the extension ZIP and setup instructions for this exact host.
+Filename: "https://github.com/MagicMaxLabs/MagicProxy/releases/tag/v{#AppVersion}"; \
   Description: "{cm:OpenExtensionPage}"; \
   Flags: nowait postinstall shellexec skipifsilent; Tasks: openextension
 
 [CustomMessages]
+en.Busy=Disable MagicProxy in all browser profiles, then retry. Do not remove the extension.
+ru.Busy=Отключи MagicProxy во всех профилях браузера и повтори установку. Удалять расширение не нужно.
 en.RegistrationConflict=Another MagicProxy installation owns a browser registration. Replace it? For silent installation, use /ReplaceRegistration=1 only intentionally.
 ru.RegistrationConflict=Другая установка MagicProxy владеет регистрацией браузера. Заменить её? Для тихой установки используйте /ReplaceRegistration=1 только намеренно.
-en.OpenExtensionPage=Open the page to add the MagicProxy extension
-ru.OpenExtensionPage=Открыть страницу, чтобы добавить расширение MagicProxy
+en.OpenExtensionPage=Open GitHub to download the MagicProxy extension
+ru.OpenExtensionPage=Открыть GitHub для скачивания расширения MagicProxy
 en.FinishedLabelText=Setup is done. One step remains: add the MagicProxy extension to your browser.
 ru.FinishedLabelText=Установка завершена. Остался один шаг: добавить расширение MagicProxy в браузер.
 
@@ -105,6 +92,49 @@ en.FinishedLabel=Setup is done. One step remains: add the MagicProxy extension t
 ru.FinishedLabel=Установка завершена. Остался один шаг: добавить расширение MagicProxy в браузер.
 
 [Code]
+function OpenExisting(Path: String; Access, Share, Security, Disposition, Flags, Template: LongWord): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function CloseExisting(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function CanReplace(const Path: String): Boolean;
+var
+  Handle: THandle;
+begin
+  Result := True;
+  if not FileExists(Path) then Exit;
+  { Request write access without writing, truncating or creating files. }
+  Handle := OpenExisting(Path, $40000000, 0, 0, 3, 0, 0);
+  Result := Handle <> THandle(-1);
+  if Result then CloseExisting(Handle);
+end;
+
+procedure ExtractForTest(const Folder, Name: String);
+begin
+  ExtractTemporaryFile(Name);
+  if not FileCopy(ExpandConstant('{tmp}\') + Name, Folder + '\' + Name, True) then
+    RaiseException('Cannot copy test file');
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Folder: String;
+begin
+  Result := False;
+  Folder := ExpandConstant('{param:ExtractForQA|}');
+  if Folder <> '' then begin
+    if not CreateDir(Folder) then RaiseException('Choose a fresh extraction folder');
+    ExtractForTest(Folder, 'magicproxy-host.exe');
+    ExtractForTest(Folder, '{#CoreFile}');
+    ExtractForTest(Folder, '{#HostName}.json');
+    ExtractForTest(Folder, 'THIRD-PARTY-NOTICES.txt');
+    ExtractForTest(Folder, 'sbom.cdx.json');
+    ExtractForTest(Folder, 'LICENSE.txt');
+    Exit;
+  end;
+  Result := True;
+end;
+
 function BrowserKey(Index: Integer): String;
 begin
   case Index of
@@ -123,6 +153,16 @@ var
   Existing, Target: String;
 begin
   Result := '';
+  if not CanReplace(ExpandConstant('{app}\magicproxy-host.exe')) or
+     not CanReplace(ExpandConstant('{app}\{#CoreFile}')) then begin
+    Result := CustomMessage('Busy');
+    Exit;
+  end;
+  ExtractTemporaryFile('{#CoreFile}');
+  if CompareText(GetSHA256OfFile(ExpandConstant('{tmp}\{#CoreFile}')), '{#CoreSHA}') <> 0 then begin
+    Result := 'MagicCore SHA-256 mismatch';
+    Exit;
+  end;
   Target := ExpandConstant('{app}\{#HostName}.json');
   for Index := 0 to 4 do begin
     if RegQueryStringValue(HKCU, BrowserKey(Index), '', Existing) and
@@ -161,7 +201,7 @@ begin
 end;
 
 [UninstallDelete]
-; The generated sing-box config holds the server address and credentials in clear
+; The generated core config holds the server address and credentials in clear
 ; text in per-host temporary directories. The host owns their cleanup; never
 ; remove shared temporary directories belonging to other live installations.
 Type: files;          Name: "{app}\sing-box.exe.bak"

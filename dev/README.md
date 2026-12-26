@@ -9,17 +9,9 @@
 | `builds/` | Полученные ZIP и пробный установщик | Нет |
 | `workspace/` | Планы, отчёты, локальные кандидаты и приватные материалы | Нет |
 
-Команды из корня проекта:
+[Сборка, установка инструментов и тесты](../docs/CONTRIBUTING.md)
 
-```powershell
-.\dev\scripts\build.ps1
-node dev/tests/extension.test.mjs
-.\dev\scripts\pack-extension.ps1
-```
-
-Эти команды собирают локальные файлы. Для пакетов Windows `0.3.0` используются
-`build-core-candidate.ps1 -IncludeSource` и `prepare-windows-candidate.ps1`.
-Параметры релизной сборки указаны в [workflow](../.github/workflows/release.yml).
+Версия входит в имя каждого установщика и архива. Пакет для магазина собирается отдельно от файлов GitHub. Для проверки хоста используйте `dev/tests/native_acceptance.py` с параметром `--host` и путём к извлечённому EXE. Дополнительные параметры `--browser-clock` и `--browser-routes extension` используют временный Chromium через Playwright.
 
 Для проверки настоящих экранов с тестовыми ответами браузерного API:
 
@@ -27,11 +19,11 @@ node dev/tests/extension.test.mjs
 python dev/tests/ui_preview.py --port 8766
 ```
 
-Открой `http://127.0.0.1:8766/src/popup/popup.html?theme=dark&state=on`.
+Откройте `http://127.0.0.1:8766/src/popup/popup.html?theme=dark&state=on`.
 Темы: `dark`, `light`, `system`; состояния: `on`, `off`, `error`, `empty`,
 `lostOn`, `updateOn`, `updateOff`, `retry`. `long=1` задаёт длинное имя,
 `lang=en` — английский интерфейс, `empty=1` — пустой список при любом состоянии,
-`loseAfter=2` — потерю компонента после второго опроса состояния.
+`checked=1&meter=1` показывает тестовые счётчики, `loseAfter=2` — потерю компонента после второго опроса состояния.
 Настройки и первый запуск доступны по `/src/options/options.html` и
 `/src/onboarding/onboarding.html`. Стенд слушает только localhost, не включает
 настоящий прокси, не использует Native Messaging и не попадает в ZIP расширения.

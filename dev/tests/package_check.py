@@ -18,9 +18,10 @@ with zipfile.ZipFile(args.zip) as archive:
             errors.append('development/private directory: '+name)
         if re.search(r'\.(exe|pem|key|bak|log)$|~$',name,re.I): errors.append('unexpected asset: '+name)
     manifest = json.loads(archive.read('manifest.json').decode('utf-8-sig'))
-    expected = {'proxy','privacy','storage','nativeMessaging','alarms'}
+    expected = {'activeTab','proxy','privacy','storage','nativeMessaging','alarms'}
     if set(manifest.get('permissions',[])) != expected: errors.append('permission set changed')
     if manifest.get('host_permissions') or manifest.get('content_scripts'): errors.append('host permissions/content scripts present')
+    if manifest.get('optional_host_permissions') != ['https://*/*']: errors.append('subscription host scope changed')
     if args.version and manifest['version'] != args.version: errors.append('wrong version')
     if 'key' in manifest: errors.append('store package still contains key')
     refs = [manifest['background']['service_worker'], manifest['action']['default_popup'],manifest['options_ui']['page']]

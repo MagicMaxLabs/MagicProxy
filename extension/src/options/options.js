@@ -1,36 +1,37 @@
 import {
   listProfiles,
-  saveProfile,
   deleteProfile,
   importProfiles,
   getActiveProfileId,
   getRouting,
+  getDefaultAdapter,
+  setDefaultAdapter,
   setRouting,
+  setSiteRoute,
 } from "../lib/profiles.js";
-import { parseSubscription, looksLikeSubscriptionUrl } from "../lib/parse.js";
-import { PRIVACY_URL, SECURITY_URL, STORAGE_KEYS } from "../common/constants.js";
+import { readImport } from "../lib/subscription.js";
+import { PRIVACY_URL, SECURITY_URL, RELEASES_URL, STORAGE_KEYS } from "../common/constants.js";
 import { t, localizeDom } from "../lib/i18n.js";
-import { humanError } from '../lib/errors.js';
+import { humanError, importErrorSummary } from "../lib/errors.js";
+
+import { decorate, icon, send } from "../common/ui.js";
+import { openEditor, availableAdapters, showAdapters } from "./editor.js";
 
 const $ = (id) => document.getElementById(id);
 const checkViews = new Map();
 let checkingProfiles = false;
 
-function send(cmd, extra = {}) {
-  return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ cmd, ...extra }, (r) => {
-      const error = chrome.runtime.lastError;
-      resolve(r || { ok: false, error: error?.message || "no response" });
-    });
-  });
-}
-
 function renderCheck(output, result) {
-  output.className = "hint";
-  output.title = result?.checkedAt ? new Date(result.checkedAt).toLocaleTimeString() : "";
+  output.className = "result";
+  const time = result?.checkedAt ? new Date(result.checkedAt).toLocaleTimeString() : "";
+  output.title = time;
   if (result?.ip) {
-    output.textContent = t("connectionCheckOk", [String(result.latencyMs), result.ip]);
-    output.classList.add("ok");
+    output.textContent = result.latencyMs + " " + t("msUnit");
+    output.title = t("connectionCheckOk", [String(result.latencyMs), result.ip]) + " · " + time;
+    const ip = document.createElement("small");
+    ip.className = "ip-label";
+    ip.textContent = result.ip;
+    output.append(ip);
   } else if (result?.code) {
     output.textContent = humanError(result);
     output.classList.add("bad");
@@ -57,7 +58,7 @@ async function runChecks(ids, batch = false) {
       if (!view) continue;
       if (batch) progress.textContent = t("connectionCheckProgress", [String(index + 1), String(ids.length)]);
       view.output.textContent = t("checking");
-      view.output.className = "hint";
+      view.output.className = "result";
       const response = await send("checkConnection", { profileId: id });
       const result = response.ok && response.data ? response.data : { code: "probe_host" };
       if (view === checkViews.get(id)) renderCheck(view.output, result);
@@ -80,7 +81,7 @@ async function bindAutomaticCheckPreference() {
   const checkbox = $("autoConnectionCheck");
   const key = STORAGE_KEYS.AUTO_CONNECTION_CHECK;
   const saved = await chrome.storage.local.get(key);
-  checkbox.checked = saved[key] === true;
+  checkbox.checked = saved[key] !== false;
   checkbox.disabled = false;
   checkbox.addEventListener("change", async () => {
     checkbox.disabled = true;
@@ -95,271 +96,244 @@ async function bindAutomaticCheckPreference() {
   });
 }
 
-// --- Profiles table ---------------------------------------------------------
+let renderRevision = 0;
+let switching = false;
+function filterProfiles() {
+  const query = $("search").value.trim().toLowerCase();
+  let matches = 0;
+  for (const view of checkViews.values()) {
+    view.row.hidden = !view.search.includes(query);
+    if (!view.row.hidden) matches++;
+  }
+  $("tools").hidden = !checkViews.size;
+  $("profileBody").hidden = !matches;
+  $("profileHint").textContent = t(
+    !checkViews.size ? "popupEmptyHelp" : matches ? "selectionHelp" : "noResults",
+  );
+}
+$("search").oninput = filterProfiles;
+
+function profileAction(name, title, action) {
+  const button = document.createElement("button");
+  button.className = "icon " + name;
+  button.title = title;
+  button.setAttribute("aria-label", title);
+  button.append(icon(name));
+  button.onclick = action;
+  return button;
+}
+
+function markSelected(id) {
+  for (const [key, { row, pick, badge }] of checkViews) {
+    const selected = id === key;
+    row.classList.toggle("active", selected);
+    pick.setAttribute("aria-pressed", String(selected));
+    badge.hidden = !selected;
+  }
+}
+
+async function selectProfile(id) {
+  if (switching) return;
+  switching = true;
+  $("profileCheckProgress").textContent = t("switching");
+  try {
+    const result = await send("setProfile", { profileId: id });
+    markSelected(await getActiveProfileId());
+    $("profileCheckProgress").textContent = result.ok ? "" : t("switchFailed", [humanError(result)]);
+  } finally {
+    switching = false;
+  }
+}
+
 async function renderProfiles() {
-  const [profiles, activeId, checks] = await Promise.all([
-    listProfiles(),
-    getActiveProfileId(),
-    send("connectionChecks"),
-  ]);
-  const previousChecks = new Map((checks.data || []).map(({ id, result }) => [id, result]));
-  const body = $("profileBody");
-  body.innerHTML = "";
+  const revision = ++renderRevision;
+  const [profiles, checks] = await Promise.all([listProfiles(), send("connectionChecks")]);
+  const activeId = await getActiveProfileId();
+  if (revision !== renderRevision) return;
+  const previous = new Map((checks.data || []).map(({ id, result }) => [id, result]));
+  const fragment = document.createDocumentFragment();
   checkViews.clear();
   for (const p of profiles) {
-    const tr = document.createElement("tr");
+    const name = p.name || p.server;
+    const row = document.createElement("div");
+    row.className = "server";
+    const pick = document.createElement("button");
+    pick.className = "pick";
+    pick.onclick = () => selectProfile(p.id);
+    const mark = document.createElement("span");
+    mark.className = "mark";
+    const text = document.createElement("span");
+    const title = document.createElement("b");
+    const label = document.createElement("span");
+    label.className = "ellipsis";
+    label.textContent = name;
+    const badge = document.createElement("em");
+    badge.textContent = t("selected");
+    title.append(label, badge);
+    const server = document.createElement("small");
+    server.className = "ellipsis";
+    server.textContent = `${p.type.toUpperCase()} · ${p.server}:${p.port}`;
+    pick.title = name + " · " + server.textContent;
+    text.append(title, server);
+    pick.append(mark, text);
 
-    const tdRadio = document.createElement("td");
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "active";
-    radio.setAttribute("aria-label", `${t("profileLabel")}: ${p.name || t("noName")}`);
-    radio.checked = p.id === activeId;
-    // Через service worker, а не setActiveProfileId(): при работающем прокси
-    // смену профиля надо ещё и применить — перезапустить ядро под новый конфиг.
-    // Тот же дефект, что был в попапе.
-    radio.addEventListener("change", async () => {
-      radio.disabled = true;
-      const resp = await send("setProfile", { profileId: p.id });
-      radio.disabled = false;
-      if (!resp.ok) alert(t("switchFailed", [resp.error]));
-    });
-    tdRadio.appendChild(radio);
-
-    const tdName = document.createElement("td");
-    tdName.textContent = p.name || t("noName");
-    tdName.title = tdName.textContent;
-    const tdType = document.createElement("td");
-    tdType.textContent = p.type;
-    const tdServer = document.createElement("td");
-    tdServer.textContent = `${p.server}:${p.port}`;
-
-    const tdCheck = document.createElement("td");
-    tdCheck.className = "profile-check";
-    const check = document.createElement("button");
-    check.type = "button";
-    check.className = "link";
-    check.textContent = t("checkOneProfile");
-    check.setAttribute("aria-label", t("checkNamedProfile", [p.name || p.server]));
-    check.addEventListener("click", () => runChecks([p.id]));
     const output = document.createElement("output");
-    renderCheck(output, previousChecks.get(p.id));
-    tdCheck.append(check, output);
-    checkViews.set(p.id, { button: check, output });
-
-    const tdActions = document.createElement("td");
-    // Настоящие кнопки, а не <span>: фокус и Enter/Space достаются бесплатно.
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.className = "link";
-    edit.textContent = t("rowEdit");
-    edit.addEventListener("click", () => openEditor(p));
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "link danger";
-    del.textContent = t("rowDelete");
-    del.addEventListener("click", async () => {
-      // Подтверждение обязательно: профиль — это выданные однажды UUID и ключи,
-      // копии которых у пользователя может больше не быть.
-      const label = p.name ? `«${p.name}»` : `${p.server}:${p.port}`;
-      if (!confirm(t("confirmDelete", [label]))) return;
+    renderCheck(output, previous.get(p.id));
+    const actions = document.createElement("div");
+    actions.className = "row";
+    const button = profileAction("refresh", t("checkNamedProfile", [name]), () => runChecks([p.id]));
+    button.dataset.short = t("shortTest");
+    const edit = profileAction("edit", t("rowEdit") + " " + name, () => openEditor(p));
+    const remove = profileAction("remove", t("rowDelete") + " " + name, async () => {
+      if (!confirm(t("confirmDelete", [name]))) return;
       try {
         await deleteProfile(p.id);
-        await renderProfiles();
-      } catch (e) { alert(humanError(e)); }
+      } catch (error) {
+        $("profileCheckProgress").textContent = humanError(error);
+      }
     });
-    tdActions.append(edit, del);
-
-    tr.append(tdRadio, tdName, tdType, tdServer, tdCheck, tdActions);
-    body.appendChild(tr);
+    actions.append(button, edit, remove);
+    row.append(pick, output, actions);
+    fragment.append(row);
+    checkViews.set(p.id, { row, pick, badge, button, output, search: pick.title.toLowerCase() });
   }
+  $("profileBody").replaceChildren(fragment);
+  markSelected(activeId);
+  filterProfiles();
   updateCheckButtons();
 }
 
+$("addBtn").onclick = () => openEditor(null);
+function openImport(help = false) {
+  $("linkHelp").open = help;
+  $("importResult").textContent = "";
+  $("importDialog").showModal();
+  $("importBox").focus();
+}
+$("openImport").onclick = () => openImport();
+let importRequest;
+function closeImport() {
+  // Once a storage write has started, wait for the real result.
+  if ($("closeImport").disabled) return;
+  importRequest?.abort();
+  importRequest = undefined;
+  $("importBox").value = "";
+  $("importBox").readOnly = $("importBtn").disabled = false;
+  $("importDialog").close();
+}
+$("closeImport").onclick = closeImport;
+$("importDialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeImport();
+});
+
 // --- Import -----------------------------------------------------------------
 $("importBtn").addEventListener("click", async () => {
-  const text = $("importBox").value.trim();
-  if (!text) return;
-  const res = $("importResult");
-
-  // Same trap as in onboarding: a subscription URL would be parsed as an HTTP
-  // proxy on port 443 and imported as a profile that can never connect. Fetching
-  // subscriptions is not implemented yet, so say so plainly rather than lie.
-  if (looksLikeSubscriptionUrl(text)) {
-    res.textContent = t("importSubscriptionUrl");
-    res.className = "hint bad";
+  const input = $("importBox");
+  const text = input.value;
+  if (!text.trim()) {
+    $("importResult").textContent = t("obEmptyLink");
+    input.focus();
     return;
   }
-
-  const { profiles, errors } = parseSubscription(text);
-  let added, skipped;
-  try { ({ added, skipped } = await importProfiles(profiles)); }
-  catch (e) { res.textContent = humanError(e); res.className = 'hint bad'; return; }
-  // A bare count ("ошибок: 1") tells the user nothing about what to fix.
-  res.textContent =
-    t("importedCount", [String(added.length)]) +
-    (skipped ? t("importedDup", [String(skipped)]) : "") +
-    (errors.length ? t("importedErrors", [String(errors.length), errors[0].error]) : "");
-  res.className = errors.length ? "hint bad" : "hint ok";
-  $("importBox").value = "";
-  renderProfiles();
+  const res = $("importResult");
+  const button = $("importBtn");
+  const request = new AbortController();
+  importRequest = request;
+  button.disabled = input.readOnly = true;
+  res.textContent = t("checking");
+  res.className = "hint";
+  try {
+    const { profiles, errors } = await readImport(text, request.signal);
+    if (request.signal.aborted) return;
+    if (!profiles.length) {
+      res.textContent = t("obParseFailBare") + importErrorSummary(errors);
+      res.className = "hint bad";
+      return;
+    }
+    $("closeImport").disabled = true;
+    const { added, skipped } = await importProfiles(profiles);
+    $("closeImport").disabled = false;
+    res.textContent =
+      t("importedCount", [String(added.length)]) +
+      (skipped ? t("importedDup", [String(skipped)]) : "") +
+      importErrorSummary(errors);
+    res.className = errors.length ? "hint bad" : "hint ok";
+    $("search").value = "";
+    if (!errors.length && input.value === text) {
+      $("profileCheckProgress").textContent = res.textContent;
+      closeImport();
+    }
+    await renderProfiles();
+  } catch (error) {
+    if (request.signal.aborted) return;
+    res.textContent = humanError(error);
+    res.className = "hint bad";
+  } finally {
+    if (importRequest === request) {
+      importRequest = undefined;
+      button.disabled = input.readOnly = $("closeImport").disabled = false;
+    }
+  }
 });
 
-// --- JSON editor ------------------------------------------------------------
-let editingId = null;
-
-const TEMPLATES = {
-  vless: {
-    name: "VLESS Reality", type: "vless", server: "example.com", port: 443,
-    uuid: "", flow: "xtls-rprx-vision",
-    tls: { enabled: true, serverName: "www.microsoft.com", insecure: false,
-      utls: { enabled: true, fingerprint: "chrome" },
-      reality: { enabled: true, publicKey: "", shortId: "" } },
-  },
-  "vless-ws": {
-    name: "VLESS WS", type: "vless", server: "example.com", port: 443, uuid: "",
-    tls: { enabled: true, serverName: "example.com", utls: { enabled: true, fingerprint: "chrome" } },
-    transport: { type: "ws", path: "/ws", host: "example.com" },
-  },
-  vmess: {
-    name: "VMess", type: "vmess", server: "example.com", port: 443, uuid: "", alterId: 0,
-    tls: { enabled: true, serverName: "example.com" },
-    transport: { type: "ws", path: "/", host: "example.com" },
-  },
-  trojan: {
-    name: "Trojan", type: "trojan", server: "example.com", port: 443, password: "",
-    tls: { enabled: true, serverName: "example.com" },
-  },
-  shadowsocks: {
-    name: "Shadowsocks", type: "shadowsocks", server: "example.com", port: 8388,
-    method: "2022-blake3-aes-128-gcm", password: "", tls: { enabled: false },
-  },
-  shadowtls: {
-    name: "SS + ShadowTLS", type: "shadowsocks", server: "example.com", port: 443,
-    method: "2022-blake3-aes-128-gcm", password: "",
-    tls: { enabled: true, serverName: "www.microsoft.com", utls: { enabled: true, fingerprint: "chrome" } },
-    shadowtls: { version: 3, password: "" },
-  },
-  hysteria2: {
-    name: "Hysteria2", type: "hysteria2", server: "example.com", port: 443, password: "",
-    tls: { enabled: true, serverName: "example.com", insecure: false },
-    // No obfs stub: an obfs block with an empty password is fatal to the core, so
-    // the template would not start as shipped. Add obfs only if your server uses it.
-    hysteria2: { upMbps: 50, downMbps: 200 },
-  },
-  hysteria: {
-    name: "Hysteria v1", type: "hysteria", server: "example.com", port: 443,
-    tls: { enabled: true, serverName: "example.com", insecure: false },
-    hysteria1: { authStr: "", upMbps: 100, downMbps: 100, obfs: "" },
-  },
-  tuic: {
-    name: "TUIC", type: "tuic", server: "example.com", port: 443, uuid: "", password: "",
-    tls: { enabled: true, serverName: "example.com", alpn: ["h3"] },
-    tuic: { congestionControl: "bbr", udpRelayMode: "native" },
-  },
-  anytls: {
-    name: "AnyTLS", type: "anytls", server: "example.com", port: 443, password: "",
-    tls: { enabled: true, serverName: "example.com", insecure: false },
-  },
-  wireguard: {
-    name: "WireGuard", type: "wireguard", server: "engage.cloudflareclient.com", port: 2408,
-    wireguard: { privateKey: "", peerPublicKey: "", preSharedKey: "",
-      localAddress: ["172.16.0.2/32"], mtu: 1408, reserved: [0, 0, 0] },
-  },
-  ssh: {
-    name: "SSH", type: "ssh", server: "example.com", port: 22,
-    username: "root", password: "", privateKey: "",
-    // Ключ хоста обязателен: без него любой сервер на пути может выдать себя за
-    // ваш и забрать пароль. Сверьте ключ с владельцем сервера по доверенному каналу.
-    hostKey: "",
-  },
-  socks: {
-    name: "SOCKS", type: "socks", server: "example.com", port: 1080,
-    socksVersion: "5", username: "", password: "", tls: { enabled: false },
-  },
-  http: {
-    name: "HTTP(S) proxy", type: "http", server: "example.com", port: 8080,
-    username: "", password: "",
-    tls: { enabled: false, serverName: "example.com" },
-  },
-};
-
-let adapterSelectionChanged = false;
-let adapterRequest = 0;
-
-function showAdapters(names, selected) {
-  const select = $("editorAdapter");
-  select.replaceChildren(new Option(t("adapterSystem"), ""));
-  for (const name of names) select.add(new Option(name, name));
-  if (selected && !names.includes(selected)) {
-    select.add(new Option(t("adapterSaved", [selected]), selected));
+async function loadDefaultAdapter() {
+  const reload = $("reloadAdapters");
+  const warning = $("adapterVersionWarning");
+  const status = $("defaultAdapterResult");
+  const select = $("defaultAdapter");
+  const save = $("saveDefaultAdapter");
+  const previous = select.disabled ? undefined : selectedAdapter(select);
+  reload.disabled = select.disabled = save.disabled = true;
+  status.textContent = t("checking");
+  warning.hidden = true;
+  try {
+    const [selected, adapters, version] = await Promise.all([
+      getDefaultAdapter(), availableAdapters(), send("hostVersion"),
+    ]);
+    const names = adapters?.names;
+    const choice = previous === undefined ? selected : previous;
+    showAdapters(select, names || [], choice, false);
+    const route = adapters?.ethernet || t("adapterSystem");
+    select.prepend(new Option(t("adapterAutomatic") + " · " + route, "@auto"));
+    if (choice === null) select.selectedIndex = 0;
+    status.textContent = names?.length ? "" : t(names ? "adapterListEmpty" : "adapterListFailed");
+    const expected = chrome.runtime.getManifest().version;
+    if (version?.data?.host && version.data.host !== expected) {
+      warning.textContent = t("adapterVersionWarning", [version.data.host, expected]);
+      warning.hidden = false;
+    }
+    select.disabled = save.disabled = false;
+  } catch (error) {
+    status.textContent = humanError(error);
+  } finally {
+    reload.disabled = false;
   }
-  select.value = selected;
 }
 
-async function loadAdapters(selected) {
-  const requestId = ++adapterRequest;
-  const select = $("editorAdapter");
-  const hint = $("editorAdapterHint");
-  showAdapters([], selected);
-  select.disabled = true;
-  hint.textContent = t("checking");
-  const response = await send("networkAdapters");
-  if (requestId !== adapterRequest) return;
-  const names = response.ok ? response.data?.names : null;
-  showAdapters(Array.isArray(names) ? names : [], selected);
-  hint.textContent = Array.isArray(names) ? t("adapterHint") : t("adapterListFailed");
-  select.disabled = false;
+$("reloadAdapters").addEventListener("click", loadDefaultAdapter);
+
+function selectedAdapter(select) {
+  return select.selectedIndex === 0 ? null : select.value;
 }
 
-$("editorAdapter").addEventListener("change", () => { adapterSelectionChanged = true; });
-
-function openEditor(profile) {
-  editingId = profile ? profile.id : null;
-  $("editorTitle").textContent = profile ? t("editorTitleEdit") : t("editorTitleNew");
-  $("editorType").value = "";
-  const { bindInterface = "", ...profileConfig } = profile || TEMPLATES.vless;
-  $("editorJson").value = JSON.stringify(profileConfig, null, 2);
-  $("editorResult").textContent = "";
-  $("editorOverlay").classList.remove("hidden");
-  adapterSelectionChanged = false;
-  void loadAdapters(bindInterface);
-}
-
-$("editorType").addEventListener("change", () => {
-  const tpl = TEMPLATES[$("editorType").value];
-  if (!tpl) return;
-  const keepId = editingId ? { id: editingId } : {};
-  $("editorJson").value = JSON.stringify({ ...tpl, ...keepId }, null, 2);
-  adapterSelectionChanged = true;
+$("saveDefaultAdapter").addEventListener("click", async () => {
+  const select = $("defaultAdapter");
+  const button = $("saveDefaultAdapter");
+  const status = $("defaultAdapterResult");
+  $("reloadAdapters").disabled = button.disabled = select.disabled = true;
+  status.textContent = t("checking");
+  try {
+    await setDefaultAdapter(selectedAdapter(select));
+    status.textContent = t("defaultAdapterSaved");
+    await renderProfiles();
+  } catch (error) {
+    status.textContent = humanError(error);
+  } finally {
+    $("reloadAdapters").disabled = button.disabled = select.disabled = false;
+  }
 });
 
-function closeEditor() {
-  adapterRequest++;
-  $("editorOverlay").classList.add("hidden");
-  editingId = null;
-}
-
-function parseEditor() {
-  const obj = JSON.parse($("editorJson").value);
-  if (adapterSelectionChanged || !Object.hasOwn(obj, "bindInterface")) {
-    const name = $("editorAdapter").value;
-    if (name) obj.bindInterface = name;
-    else delete obj.bindInterface;
-  }
-  if (editingId) obj.id = editingId;
-  // «Новый профиль» обязан быть новым: вставленный JSON существующего профиля
-  // приносит его id, и сохранение молча перезаписывало оригинал.
-  else delete obj.id;
-  return obj;
-}
-
-$("addBtn").addEventListener("click", () => openEditor(null));
-
-// Экспорт — страховка от «удалил, а копии нигде нет»: UUID и ключи выдаются в
-// панели провайдера один раз, восстановить их после потери часто нечем.
-// Формат — JSON-массив профилей; любой элемент можно вставить обратно через
-// «Новый профиль (JSON)» как есть.
 $("exportBtn").addEventListener("click", async () => {
   const res = $("exportResult");
   const profiles = await listProfiles();
@@ -368,6 +342,7 @@ $("exportBtn").addEventListener("click", async () => {
     res.className = "hint bad";
     return;
   }
+  if (!confirm(t("confirmExport"))) return;
   const blob = new Blob([JSON.stringify(profiles, null, 2)], {
     type: "application/json",
   });
@@ -380,43 +355,6 @@ $("exportBtn").addEventListener("click", async () => {
   URL.revokeObjectURL(url);
   res.textContent = t("exportDone", [String(profiles.length)]);
   res.className = "hint ok";
-});
-
-$("editorCancel").addEventListener("click", closeEditor);
-
-$("editorSave").addEventListener("click", async () => {
-  const res = $("editorResult");
-  try {
-    const obj = parseEditor();
-    await saveProfile(obj);
-    closeEditor();
-    renderProfiles();
-  } catch (e) {
-    res.textContent = t("jsonError", [e.code ? humanError(e) : e.message]);
-    res.className = "hint bad";
-  }
-});
-
-$("editorTest").addEventListener("click", async () => {
-  const res = $("editorResult");
-  let obj;
-  try {
-    obj = parseEditor();
-  } catch (e) {
-    res.textContent = t("jsonError", [e.message]);
-    res.className = "hint bad";
-    return;
-  }
-  res.textContent = t("checking");
-  res.className = "hint";
-  const resp = await send("test", { profile: obj });
-  if (resp.ok && resp.data?.valid) {
-    res.textContent = t("configValid");
-    res.className = "hint ok";
-  } else {
-    res.textContent = t("errPrefix", [resp.error || t("configInvalid")]);
-    res.className = "hint bad";
-  }
 });
 
 // --- Routing ----------------------------------------------------------------
@@ -433,113 +371,94 @@ async function loadRouting() {
   $("proxyDomains").value = (r.proxyDomains || []).join("\n");
   $("directDomains").value = (r.directDomains || []).join("\n");
   toggleRulesFields();
+  renderSiteRoutes(r.siteRoutes);
+  $("saveRoutingBtn").disabled = false;
 }
 
-// «Всегда напрямую» действует в обоих режимах (см. applyProxyFor), поэтому поле
-// видно всегда; от режима зависит только список «через прокси».
+function renderSiteRoutes(routes = {}) {
+  const list = $("quickSiteRoutes");
+  list.replaceChildren();
+  for (const [host, route] of Object.entries(routes).sort(([a], [b]) => a.localeCompare(b))) {
+    const item = document.createElement("li");
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = t("siteRouteRemove");
+    remove.setAttribute("aria-label", t("siteRouteRemoveHost", [host]));
+    remove.addEventListener("click", async () => {
+      remove.disabled = true;
+      const status = $("siteRoutesResult");
+      try {
+        await setSiteRoute(host, null);
+        status.textContent = t("siteRouteRemoved");
+      } catch (error) {
+        status.textContent = humanError(error);
+      } finally {
+        remove.disabled = false;
+      }
+    });
+    item.append(`${host} · ${t(route === "direct" ? "siteRouteDirect" : "siteRouteProxy")} `, remove);
+    list.append(item);
+  }
+  list.hidden = list.childElementCount === 0;
+  $("quickSiteRoutesEmpty").hidden = !list.hidden;
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes[STORAGE_KEYS.PROFILES]) void renderProfiles();
+  if (changes[STORAGE_KEYS.ACTIVE_PROFILE_ID]) markSelected(changes[STORAGE_KEYS.ACTIVE_PROFILE_ID].newValue);
+  if (changes[STORAGE_KEYS.ROUTING]) {
+    renderSiteRoutes(changes[STORAGE_KEYS.ROUTING].newValue?.siteRoutes);
+  }
+});
+
+// «Всегда напрямую» действует в обоих режимах (см. applyProxyFor).
 function toggleRulesFields() {
-  $("proxyOnlyFields").style.display =
-    $("routingMode").value === "rules" ? "block" : "none";
+  $("proxyOnlyFields").hidden = $("routingMode").value !== "rules";
+  $("proxyDomains").disabled = $("routingMode").value !== "rules";
 }
 $("routingMode").addEventListener("change", toggleRulesFields);
 
 $("saveRoutingBtn").addEventListener("click", async () => {
-  const current = await getRouting();
   const next = {
-    ...current,
     mode: $("routingMode").value,
     proxyDomains: splitLines($("proxyDomains").value),
     directDomains: splitLines($("directDomains").value),
   };
   const res = $("routingResult");
-  try { await setRouting(next); }
-  catch (e) { res.textContent = humanError(e); res.className = 'hint bad'; return; }
+  try {
+    await setRouting(next);
+  } catch (e) {
+    res.textContent = humanError(e);
+    res.className = "hint bad";
+    return;
+  }
   // Не «при следующем включении»: PAC-часть подхватывается ближайшим проходом
   // согласования (≤30 с), правила sing-box — при ближайшем перезапуске ядра.
   res.textContent = t("routingSaved");
   res.className = "hint ok";
 });
 
-// --- Updates ----------------------------------------------------------------
-function coreVersion(value) {
-  if (typeof value !== "string") return "";
-  const version = value.trim().replace(/^v/, "");
-  return /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(version) ? version : "";
-}
-
-$("checkUpdateBtn").addEventListener("click", async () => {
-  const checkButton = $("checkUpdateBtn");
-  const updateButton = $("updateCoreBtn");
-  const res = $("updateResult");
-  checkButton.disabled = true;
-  updateButton.disabled = true;
-  res.textContent = t("checking");
-  res.className = "hint";
-  try {
-    const resp = await send("checkUpdate");
-    if (!resp.ok) {
-      res.textContent = t("errPrefix", [resp.error]);
-      res.className = "hint bad";
-      return;
-    }
-
-    const { current, approved, latest, updateAvailable, policyReady } = resp.data ?? {};
-    const installed = coreVersion(current);
-    const approvedVersion = coreVersion(approved);
-    const latestVersion = coreVersion(latest);
-    const installedText = installed ? t("updInstalledVersion", [installed]) : t("updUnknownVersion");
-
-    if (policyReady === false) {
-      res.textContent = installedText + " " + t("errCorePolicyPending");
-    } else if (policyReady === true && updateAvailable === true && installed && approvedVersion && installed !== approvedVersion) {
-      res.textContent = t("updInstalled", [installed, approvedVersion]);
-      updateButton.disabled = false;
-    } else if (policyReady === true && updateAvailable === false && installed && installed === approvedVersion) {
-      res.textContent = t("updCurrent", [installed]);
-      res.className = "hint ok";
-    } else if (latestVersion) {
-      // The old component reports the upstream release without checking a pin.
-      res.textContent = installedText + " " + t("updLatestVersion", [latestVersion]);
-      if (policyReady !== true && latestVersion !== installed) {
-        res.textContent += " " + t("updLegacyComponent");
-      }
-    } else {
-      res.textContent = installedText + " " + t("updAvailabilityUnknown");
-    }
-  } finally {
-    checkButton.disabled = false;
-  }
-});
-
-$("updateCoreBtn").addEventListener("click", async () => {
-  const res = $("updateResult");
-  res.textContent = t("updRunning");
-  res.className = "hint";
-  $("checkUpdateBtn").disabled = true;
-  $("updateCoreBtn").disabled = true;
-  try {
-    const resp = await send("updateCore");
-    if (resp.ok && resp.data?.updated) {
-      res.textContent = t("updDone", [resp.data.version]);
-      res.className = "hint ok";
-    } else {
-      // Старый компонент возвращает текст, новый также возвращает код ошибки.
-      const err = /core update already in progress/i.test(resp.error || "")
-        ? t("errUpdateBusy")
-        : humanError(resp) || t("updFailed");
-      res.textContent = t("errPrefix", [err]);
-      res.className = "hint bad";
-      $("updateCoreBtn").disabled = resp.code === "update_not_approved";
-    }
-  } finally {
-    $("checkUpdateBtn").disabled = false;
-  }
+$("diagnosticLogs").addEventListener("toggle", async (event) => {
+  if (!event.currentTarget.open) return;
+  const entries = $("diagnosticLogEntries");
+  entries.textContent = t("checking");
+  const response = await send("logs");
+  entries.textContent = response.ok
+    ? response.data
+        .slice(-60)
+        .map((entry) => entry.line)
+        .join("\n") || t("diagnosticLogsEmpty")
+    : humanError(response);
 });
 
 // --- Раздел «Данные» ---------------------------------------------------------
 // Открываем в новой вкладке через chrome.tabs: на странице настроек расширения
 // обычный href уводит из неё, а вернуться потом некуда.
-for (const [id, url] of [["privacyLink", PRIVACY_URL], ["securityLink", SECURITY_URL]]) {
+for (const [id, url] of [
+  ["privacyLink", PRIVACY_URL],
+  ["securityLink", SECURITY_URL],
+]) {
   const el = $(id);
   if (el) {
     el.addEventListener("click", (e) => {
@@ -549,10 +468,68 @@ for (const [id, url] of [["privacyLink", PRIVACY_URL], ["securityLink", SECURITY
   }
 }
 
-// --- Init -------------------------------------------------------------------
+let diagnosticsLoaded = false;
+async function loadDiagnostics() {
+  if (diagnosticsLoaded) return;
+  diagnosticsLoaded = true;
+  const root = $("diagnosticContent");
+  root.setAttribute("aria-busy", "true");
+  root.textContent = t("checking");
+  try {
+    const response = await fetch(chrome.runtime.getURL("src/environment/environment.html"));
+    if (!response.ok) throw new Error();
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const content = page.querySelector("#environment");
+    root.replaceChildren(document.importNode(content, true));
+    await import("../environment/environment.js");
+  } catch {
+    diagnosticsLoaded = false;
+    root.textContent = t("environmentUnavailable");
+  } finally {
+    root.removeAttribute("aria-busy");
+  }
+}
+
+function showSection(name) {
+  const sections = [...document.querySelectorAll(".pane")];
+  const section = sections.find((el) => el.id === name) || $("servers");
+  sections.forEach((el) => {
+    el.hidden = el !== section;
+  });
+  $("sectionSelect").value = section.id;
+  document.querySelectorAll("[data-section]").forEach((button) => {
+    button.setAttribute("aria-current", button.dataset.section === section.id ? "page" : "false");
+  });
+  if (section.id === "diagnostics") void loadDiagnostics();
+  if (section.id === "about") {
+    void send("hostVersion").then(({ data }) => {
+      $("hostVersion").textContent = data
+        ? t("obHostInfo", [data.host, data.singbox])
+        : t("popupHostMissing");
+    });
+  }
+  history.replaceState(null, "", "#" + section.id);
+  window.scrollTo(0, 0);
+}
+
 localizeDom();
+decorate();
+document.title = "MagicProxy · " + t("popupSettings");
+$("version").textContent = "MagicProxy · " + chrome.runtime.getManifest().version;
+$("releases").onclick = () => chrome.tabs.create({ url: RELEASES_URL });
+for (const button of document.querySelectorAll("[data-section]")) {
+  button.onclick = () => showSection(button.dataset.section);
+}
+$("sectionSelect").onchange = (event) => showSection(event.target.value);
+const target = location.hash.slice(1);
+showSection(target);
+if (target === "import" || target === "help") openImport(target === "help");
+if (target === "new") openEditor(null);
 void bindAutomaticCheckPreference().catch(() => {
   $("profileCheckProgress").textContent = t("errCheckPreference");
 });
-renderProfiles();
+renderProfiles().catch((error) => {
+  $("profileCheckProgress").textContent = humanError(error);
+}).finally(() => $("servers").removeAttribute("aria-busy"));
 loadRouting();
+void loadDefaultAdapter();

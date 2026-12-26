@@ -1,4 +1,4 @@
-param([string]$CorePath = 'app/bin/sing-box.exe', [string]$HostPath = 'app/bin/magicproxy-host.exe')
+param([string]$CorePath = 'app/bin/magicproxy-core.exe', [string]$HostPath = 'app/bin/magicproxy-host.exe')
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $taskCore = (Resolve-Path -LiteralPath $CorePath).Path

@@ -22,12 +22,9 @@ var tunnelAdapterHints = []string{
 // ActiveTunnelAdapters returns the names of network interfaces that are UP and look
 // like another proxy client's TUN adapter.
 //
-// Why this exists: when another client runs in TUN mode it captures ALL system
-// traffic, including MagicProxy's own outbound connection to the user's proxy
-// server. That connection then arrives at the server through a second tunnel, and
-// protocols that authenticate the peer — REALITY above all — fail with messages
-// like "reality verification failed", which tell the user nothing about the actual
-// cause. Detecting the adapter lets us say what is really wrong.
+// A TUN adapter may carry MagicProxy's connection to the proxy server through
+// another tunnel. An active interface alone cannot establish that route. Use
+// this hint alongside handshake errors to point users to routing diagnostics.
 //
 // Only interfaces that are UP count: a disconnected TAP adapter left behind by some
 // VPN client is inert and must not produce a false warning.

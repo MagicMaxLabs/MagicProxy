@@ -28,6 +28,8 @@ button:disabled { cursor: default; }
 button:not(:disabled):hover { filter: brightness(1.04); }
 .hidden { display: none !important; }
 .brand-wordmark { display: block; width: 160px; height: auto; }
+.brand-wordmark > img { width: 100%; height: auto; }
+.brand-dark { display: block; }
 .brand-light { display: none; }
 [data-magic-theme="light"] .brand-dark { display: none; }
 [data-magic-theme="light"] .brand-light { display: block; }

@@ -12,6 +12,7 @@ vendor-bin/com.magicproxy.host.json
 # Build outputs
 installer/Output/
 dist/
+MagicCore-*.zip
 MagicProxy-extension-store.zip
 MagicProxy-windows-amd64.zip
 SHA256SUMS.txt

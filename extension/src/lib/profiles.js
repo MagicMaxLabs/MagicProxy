@@ -3,6 +3,7 @@
 
 import { STORAGE_KEYS, PROXY_MODE } from "../common/constants.js";
 import { validateProfile, connectionFingerprint } from "./schema.js";
+import { siteHostname, supportsSiteRoutes } from "./proxy.js";
 
 let worker = false;
 let writes = Promise.resolve();
@@ -120,11 +121,42 @@ export async function getRouting() {
   );
 }
 
+export async function getDefaultAdapter() {
+  const data = await chrome.storage.local.get(STORAGE_KEYS.DEFAULT_ADAPTER);
+  // null means automatic. An empty string is an explicit system route.
+  return data[STORAGE_KEYS.DEFAULT_ADAPTER] ?? null;
+}
+
+export async function setDefaultAdapter(name) {
+  if (!worker) return command("defaultAdapter", name);
+  await chrome.storage.local.set({ [STORAGE_KEYS.DEFAULT_ADAPTER]: name });
+}
+
 export async function setRouting(routing) {
   if (!worker) return command('routing', routing);
   if (!routing || !['all','rules'].includes(routing.mode) ||
       ['proxyDomains','directDomains','bypass'].some(key => routing[key] !== undefined && (!Array.isArray(routing[key]) || routing[key].some(v => typeof v !== 'string'))) ||
       (routing.final !== undefined && !['proxy','direct'].includes(routing.final)) ||
       (routing.rules !== undefined && !Array.isArray(routing.rules))) throw new Error('Invalid routing');
+  if (Object.keys(routing.siteRoutes || {}).length && !supportsSiteRoutes(routing)) {
+    const error = new Error("Site rules conflict with native bypass settings");
+    error.code = "site_routes_legacy_bypass";
+    throw error;
+  }
   await chrome.storage.local.set({ [STORAGE_KEYS.ROUTING]: routing });
+}
+
+export async function setSiteRoute(host, route) {
+  if (!worker) return command("siteRoute", { host, route });
+  if (typeof host !== "string" || !host || siteHostname("https://" + host) !== host ||
+      !["direct", "proxy", null].includes(route)) {
+    const error = new Error("Invalid site rule");
+    error.code = "site_route_invalid";
+    throw error;
+  }
+  const routing = await getRouting();
+  const siteRoutes = { ...routing.siteRoutes };
+  if (route === null) delete siteRoutes[host];
+  else siteRoutes[host] = route;
+  await setRouting({ ...routing, siteRoutes });
 }

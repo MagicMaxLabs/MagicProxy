@@ -1,43 +1,47 @@
-// Package core manages the sing-box child process lifecycle.
+// Package core manages the MagicCore child process lifecycle.
 package core
 
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"magicproxy/internal/config"
 )
 
-// Manager owns at most one running sing-box process.
+// Manager owns at most one running MagicCore process.
 type Manager struct {
-	opMu       sync.Mutex
-	checkMu    sync.Mutex
-	done       chan struct{}
-	ready      bool
-	generation uint64
-	lastConfig []byte
-	mu         sync.Mutex
-	binPath    string
-	workDir    string
-	cmd        *exec.Cmd
-	port       int
-	startedAt  time.Time
+	opMu        sync.Mutex
+	checkMu     sync.Mutex
+	done        chan struct{}
+	ready       bool
+	generation  uint64
+	probeTarget probeTarget
+	mu          sync.Mutex
+	binPath     string
+	workDir     string
+	cmd         *exec.Cmd
+	port        int
+	startedAt   time.Time
+	traffic     *TrafficSample
+	trafficAt   time.Time
 	// Процессы, остановленные нами намеренно (Stop, рестарт под новый конфиг).
 	// Их завершение — не событие: расширению уже ответил сам запрос, а событие
 	// state{running:false, error:"exit status 1"} заставляло бейдж мигать красным
 	// на каждой смене профиля.
 	expectKill map[*exec.Cmd]bool
 
-	// OnLog is called for each stdout/stderr line from sing-box.
+	// OnLog is called for each stdout/stderr line from MagicCore.
 	OnLog    func(level, line string)
 	OnRunLog func(generation uint64, level, line string)
 	// OnExit is called when the process exits UNEXPECTEDLY (nil err = clean).
@@ -45,7 +49,7 @@ type Manager struct {
 	OnExit func(err error)
 }
 
-// NewManager locates the sing-box binary next to the host executable
+// NewManager locates the MagicCore binary next to the host executable
 // (app/bin/ in a development checkout) and prepares a work directory.
 func NewManager() (*Manager, error) {
 	exePath, err := os.Executable()
@@ -54,21 +58,9 @@ func NewManager() (*Manager, error) {
 	}
 	dir := filepath.Dir(exePath)
 
-	candidates := []string{
-		filepath.Join(dir, "magicproxy-core.exe"),
-		filepath.Join(dir, singBoxName()),
-		filepath.Join(dir, "vendor-bin", singBoxName()),
-		filepath.Join(dir, "..", "vendor-bin", singBoxName()),
-	}
-	var bin string
-	for _, c := range candidates {
-		if _, statErr := os.Stat(c); statErr == nil {
-			bin, _ = filepath.Abs(c)
-			break
-		}
-	}
-	if bin == "" {
-		return nil, fmt.Errorf("sing-box binary not found near %s", dir)
+	bin := filepath.Join(dir, "magicproxy-core.exe")
+	if err := verifyCore(bin); err != nil {
+		return nil, err
 	}
 
 	// Свой каталог на процесс. Общий %TEMP%\magicproxy\config.json давал гонку:
@@ -125,16 +117,6 @@ func (m *Manager) Cleanup() {
 	}
 }
 
-func singBoxName() string {
-	if isWindows() {
-		return "sing-box.exe"
-	}
-	return "sing-box"
-}
-
-// SingBoxPath returns the absolute path to the sing-box binary.
-func (m *Manager) SingBoxPath() string { return m.binPath }
-
 // FreePort asks the OS for an available TCP port on 127.0.0.1.
 func FreePort() (int, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -148,7 +130,7 @@ func FreePort() (int, error) {
 // ResolvePort keeps the inbound port stable across restarts: it reuses the
 // requested port when it's free, and only falls back to a fresh free port if
 // that one is taken. A stable port means chrome.proxy rarely needs re-pointing.
-// The requested port is retried briefly because a just-killed sing-box may not
+// The requested port is retried briefly because a just-killed MagicCore may not
 // have released its socket yet.
 func ResolvePort(requested int) (int, error) {
 	if requested > 0 {
@@ -165,8 +147,11 @@ func ResolvePort(requested int) (int, error) {
 	return FreePort()
 }
 
-// Version returns the sing-box version string.
+// Version returns the MagicCore version string.
 func (m *Manager) Version() string {
+	if verifyCore(m.binPath) != nil {
+		return "unavailable"
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, m.binPath, "version")
@@ -175,19 +160,22 @@ func (m *Manager) Version() string {
 	if err != nil {
 		return "unknown"
 	}
-	// The bundled core and older upstream binaries both report "<name> version <version>".
-	line := strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)[0]
-	fields := strings.Fields(line)
-	if len(fields) >= 3 {
-		return fields[2]
+	fields := strings.Fields(string(out))
+	if len(fields) != 3 || fields[0] != "MagicCore" || fields[1] != "version" {
+		return "unknown"
 	}
-	return line
+	return fields[2]
 }
 
-// Check validates a config without running it (sing-box check).
+var errInvalidConfig = errors.New("config invalid")
+
+// Check validates a config without running it (MagicCore check).
 func (m *Manager) Check(cfg []byte) error {
 	m.checkMu.Lock()
 	defer m.checkMu.Unlock()
+	if err := verifyCore(m.binPath); err != nil {
+		return err
+	}
 	// Каталог может исчезнуть под ногами: sweepStale чужого хоста считает нас
 	// устаревшими после часа тишины (mtime каталога — это время последнего
 	// Start). Пересоздание перед записью самовосстанавливает и этот случай, и
@@ -208,7 +196,10 @@ func (m *Manager) Check(cfg []byte) error {
 	// Проверяемый профиль несёт те же пароли, что и рабочий конфиг; после check
 	// файлу на диске делать нечего.
 	if err != nil {
-		return fmt.Errorf("config invalid: %s", strings.TrimSpace(string(out)))
+		if _, rejected := err.(*exec.ExitError); rejected && ctx.Err() == nil {
+			return coreCheckError(string(out))
+		}
+		return fmt.Errorf("core check failed: %w", err)
 	}
 	return nil
 }
@@ -230,15 +221,59 @@ func (m *Manager) Status() (bool, int, int) {
 	return true, m.port, int(time.Since(m.startedAt).Seconds())
 }
 
-// Start writes the config and launches sing-box. Any previously running
-// instance is stopped first.
-func (m *Manager) Start(cfg []byte, port int) error {
-	m.opMu.Lock()
-	defer m.opMu.Unlock()
-	if err := m.stop(); err != nil {
+// Single-outbound TCP bindings go directly to MagicCore. Never drop a
+// requested binding for packet transports or a chain of outbounds.
+func buildProfile(profile config.Profile, port int, routing config.Routing, level string) ([]byte, error) {
+	if profile.BindInterface != "" {
+		if profile.ShadowTLS != nil || (profile.Transport != nil && profile.Transport.Type == "quic") {
+			return nil, errAdapterUnsupported
+		}
+		switch profile.Type {
+		case "wireguard", "tuic", "hysteria", "hysteria2":
+			return nil, errAdapterUnsupported
+		}
+	}
+	return config.Build(&profile, config.Inbound{Port: port}, routing, level)
+}
+
+func (m *Manager) CheckProfile(profile config.Profile, routing config.Routing) error {
+	cfg, err := buildProfile(profile, 1080, routing, "warn")
+	if err != nil {
 		return err
 	}
+	return m.Check(cfg)
+}
+
+// StartProfile launches the local browser proxy. A diagnostic request may use
+// this connection only after this exact configuration has reached readiness.
+func (m *Manager) StartProfile(profile config.Profile, port int, routing config.Routing, logLevel string) error {
+	fingerprint, err := config.ConnectionFingerprint(&profile)
+	if err != nil {
+		return err
+	}
+	cfg, err := buildProfile(profile, port, routing, logLevel)
+	if err != nil {
+		return err
+	}
+	target := probeTarget{
+		fingerprint: fingerprint,
+		wireGuard:   profile.Type == "wireguard",
+		proxyRoute:  routing.Final != "direct" && len(routing.Rules) == 0,
+	}
+	return m.startConfig(cfg, port, target, true)
+}
+
+func (m *Manager) startConfig(cfg []byte, port int, target probeTarget, reportTraffic bool) error {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	// A rejected configuration must leave the current listener and session intact.
 	if err := m.Check(cfg); err != nil {
+		return err
+	}
+	if err := verifyCore(m.binPath); err != nil {
+		return err
+	}
+	if err := m.stop(); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(m.workDir, 0o700); err != nil {
@@ -256,6 +291,10 @@ func (m *Manager) Start(cfg []byte, port int) error {
 	}()
 	cmd := exec.Command(m.binPath, "run", "-c", path)
 	cmd.Dir = m.workDir
+	if reportTraffic {
+		cmd.Env = append(cmd.Environ(), "MAGICPROXY_TRAFFIC=1")
+	}
+	cmd.Env = append(cmd.Environ(), "MAGICPROXY_DIAGNOSTICS=1")
 	hideWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -266,18 +305,19 @@ func (m *Manager) Start(cfg []byte, port int) error {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("failed to start sing-box: %w", err)
+		return fmt.Errorf("failed to start MagicCore: %w", err)
 	}
 	done := make(chan struct{})
 	m.mu.Lock()
 	m.cmd, m.port, m.done, m.ready = cmd, port, done, false
 	m.startedAt = time.Now()
+	m.traffic = nil
 	m.generation++
 	generation := m.generation
 	m.mu.Unlock()
 	launched = true
-	go m.pump(stdout, cmd, generation)
-	go m.pump(stderr, cmd, generation)
+	go m.pump(stdout, cmd, generation, reportTraffic)
+	go m.pump(stderr, cmd, generation, false)
 	go func() {
 		waitErr := cmd.Wait()
 		m.mu.Lock()
@@ -301,7 +341,7 @@ func (m *Manager) Start(cfg []byte, port int) error {
 	for time.Now().Before(deadline) {
 		select {
 		case <-done:
-			return fmt.Errorf("sing-box exited before readiness")
+			return fmt.Errorf("MagicCore exited before readiness")
 		default:
 		}
 		conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 100*time.Millisecond)
@@ -317,7 +357,7 @@ func (m *Manager) Start(cfg []byte, port int) error {
 				m.mu.Lock()
 				if m.cmd == cmd {
 					m.ready = true
-					m.lastConfig = append([]byte(nil), cfg...)
+					m.probeTarget = target
 					m.mu.Unlock()
 					return nil
 				}
@@ -327,45 +367,34 @@ func (m *Manager) Start(cfg []byte, port int) error {
 		time.Sleep(40 * time.Millisecond)
 	}
 	_ = m.stop()
-	return fmt.Errorf("sing-box readiness timeout")
+	return fmt.Errorf("MagicCore readiness timeout")
 }
 
-func (m *Manager) pump(r interface{ Read([]byte) (int, error) }, cmd *exec.Cmd, generation uint64) {
+func (m *Manager) pump(r io.Reader, cmd *exec.Cmd, generation uint64, readTraffic bool) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
+		if readTraffic && strings.HasPrefix(sc.Text(), trafficPrefix) {
+			m.recordTraffic(cmd, sc.Text())
+			continue
+		}
 		m.mu.Lock()
 		current := m.cmd == cmd
 		m.mu.Unlock()
 		if !current {
 			continue
 		}
-		line := stripANSI(sc.Text())
+		line := coreDiagnostic(sc.Text())
+		if line == "" {
+			continue
+		}
+		level := "warn"
 		if m.OnRunLog != nil {
-			m.OnRunLog(generation, detectLevel(line), line)
+			m.OnRunLog(generation, level, line)
 		}
 		if m.OnLog != nil {
-			m.OnLog(detectLevel(line), line)
+			m.OnLog(level, line)
 		}
-	}
-}
-
-// sing-box colourises its output even when stdout is a pipe rather than a
-// terminal, so raw escape sequences would reach the popup's log viewer — the one
-// place a user looks when the proxy will not connect — and render as garbage.
-var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
-
-func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
-
-func detectLevel(line string) string {
-	l := strings.ToLower(line)
-	switch {
-	case strings.Contains(l, "error") || strings.Contains(l, "fatal"):
-		return "error"
-	case strings.Contains(l, "warn"):
-		return "warn"
-	default:
-		return "info"
 	}
 }
 
@@ -394,6 +423,6 @@ func (m *Manager) stop() error {
 		}
 		return err
 	case <-time.After(5 * time.Second):
-		return fmt.Errorf("sing-box stop timeout")
+		return fmt.Errorf("MagicCore stop timeout")
 	}
 }

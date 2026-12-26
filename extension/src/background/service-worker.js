@@ -25,10 +25,11 @@ import {
   getActiveProfileId,
   setActiveProfileId,
   getRouting,
-  saveProfile, deleteProfile, importProfiles, setRouting,
+  getDefaultAdapter, setDefaultAdapter,
+  saveProfile, deleteProfile, importProfiles, setRouting, setSiteRoute,
   configureProfileStoreWorker, serializeProfileMutation,
 } from "../lib/profiles.js";
-import { canonical, connectionFingerprint } from '../lib/schema.js';
+import { canonical, connectionFingerprint, validateProfile, withDefaultAdapter } from '../lib/schema.js';
 import { t } from "../lib/i18n.js";
 import { humanError } from '../lib/errors.js';
 
@@ -46,11 +47,45 @@ let connectionEpoch = 0;
 function invalidateActiveCheck() {
   connectionEpoch++;
   activeCheck = null;
+  geoClockSource = undefined;
 }
 
-function checkProfile(profile, activeOnly = false) {
+// Share the Windows query across concurrent calls. Keep the chosen interface
+// stable for an active session even if Settings refreshes its adapter list.
+let adapterQuery;
+let sessionEthernet;
+
+async function adapterList() {
+  adapterQuery ??= native.networkAdapters().finally(() => { adapterQuery = undefined; });
+  const list = await adapterQuery;
+  const ethernet = list.names?.includes(list.ethernet) ? list.ethernet : "";
+  if (sessionEthernet === undefined || !(await getDesired()).on) sessionEthernet = ethernet;
+  return { names: list.names, ethernet: sessionEthernet };
+}
+
+async function adapterDefaults(selected) {
+  if (selected !== null) return { name: selected, automatic: false };
+  if (sessionEthernet === undefined) {
+    try {
+      await adapterList();
+    } catch {
+      // Discovery is optional. Do not silently change a running session
+      // if a subsequent query succeeds after we used the system route.
+      sessionEthernet = "";
+    }
+  }
+  return { name: sessionEthernet || "", automatic: true };
+}
+
+async function effectiveProfile(profile) {
+  if (profile.bindInterface !== undefined) return withDefaultAdapter(profile, {});
+  return withDefaultAdapter(profile, stagedDefaultAdapter ?? await adapterDefaults(await getDefaultAdapter()));
+}
+
+function checkProfile(profile, activeOnly = false, timeZone = false) {
   const fingerprint = connectionFingerprint(profile);
-  if (pendingCheck?.id === profile.id && pendingCheck.fingerprint === fingerprint) {
+  if (pendingCheck?.id === profile.id && pendingCheck.fingerprint === fingerprint &&
+      pendingCheck.activeOnly === activeOnly && pendingCheck.timeZone === timeZone) {
     return pendingCheck.promise;
   }
   if (pendingCheck || updatePaused) return Promise.resolve({ code: "probe_busy" });
@@ -59,19 +94,25 @@ function checkProfile(profile, activeOnly = false) {
   const promise = (async () => {
     let result;
     try {
-      result = await native.checkConnection(profile, activeOnly);
+      result = timeZone
+        ? await native.checkEnvironment(profile)
+        : await native.checkConnection(profile, activeOnly);
     } catch (error) {
       const adapterError = ["adapter_unavailable", "adapter_unsupported"].includes(error.code);
       result = { code: adapterError ? error.code : /unknown request type/i.test(error.message) ? "probe_unsupported" : "probe_host" };
     }
+    if (activeOnly && epoch !== connectionEpoch) return { code: "probe_changed" };
     const checked = { ...result, checkedAt: Date.now() };
-    if (activeOnly && epoch === connectionEpoch) activeCheck = checked;
+    if (activeOnly && result.ip && geoClockSource && geoClockSource.ip !== result.ip) {
+      geoClockSource = undefined;
+    }
     if (!["probe_busy", "probe_changed"].includes(checked.code)) {
+      if (activeOnly) activeCheck = checked;
       profileChecks.set(profile.id, { fingerprint, result: checked });
     }
     return checked;
   })().finally(() => { pendingCheck = null; });
-  pendingCheck = { id: profile.id, fingerprint, promise };
+  pendingCheck = { id: profile.id, fingerprint, activeOnly, timeZone, promise };
   return promise;
 }
 
@@ -80,15 +121,138 @@ async function checkSavedProfile(id) {
   while (pendingCheck) await pendingCheck.promise;
   const profile = await getProfile(id);
   if (!profile) return { code: "probe_missing" };
-  return checkProfile(profile);
+  return checkProfile(await effectiveProfile(profile));
 }
 
+async function checkActiveConnection(timeZone) {
+  while (pendingCheck) await pendingCheck.promise;
+  const epoch = connectionEpoch;
+  const intent = intentEpoch;
+  const desired = await getDesired();
+  if (!desired.on || await proxy.controlLevel() !== "controlled_by_this_extension") {
+    return { code: "probe_environment_inactive" };
+  }
+  const saved = await getProfile(desired.profileId);
+  const profile = saved && await effectiveProfile(saved);
+  if (!profile || epoch !== connectionEpoch) return { code: "probe_changed" };
+  const result = await checkProfile(profile, true, timeZone);
+  const control = await proxy.controlLevel();
+  if (epoch !== connectionEpoch || intent !== intentEpoch || control !== "controlled_by_this_extension") {
+    return { code: "probe_changed" };
+  }
+  if (!timeZone) return result;
+  geoClockSource = result.ip ? { id: crypto.randomUUID(), intent, ip: result.ip, zone: result.timeZone } : undefined;
+  return { ...result, profileName: profile.name, geoClockId: geoClockSource?.id };
+}
+
+let geoClockSource;
+let browserClockTrial;
+let browserClockFailure;
+
+function interruptBrowserClock(reason) {
+  const trial = browserClockTrial;
+  browserClockTrial = undefined;
+  if (!trial || trial.stop) return;
+  const timeout = reason === "browser_clock_timeout";
+  browserClockFailure = {
+    epoch: trial.epoch,
+    message: t(timeout ? "environmentTrialTimeout" : "environmentTrialInterrupted"),
+    // Keep the data directory in this worker only. Never return it to the UI.
+    retry: timeout && trial.reading ? trial.request : undefined,
+  };
+}
+
+function currentClockFailure() {
+  if (browserClockFailure?.epoch !== intentEpoch) browserClockFailure = undefined;
+  return browserClockFailure;
+}
+
+function clockRetryRequest() {
+  const request = currentClockFailure()?.retry;
+  if (request?.geoClockId !== undefined && request.geoClockId !== geoClockSource?.id) return;
+  return request;
+}
+
+async function stopBrowserClockTrial() {
+  const trial = browserClockTrial;
+  if (!trial) return;
+  trial.stop ??= native.browserClockStop().then(() => {
+    if (browserClockTrial === trial) browserClockTrial = undefined;
+  }).catch(error => {
+    trial.stop = undefined;
+    throw error;
+  });
+  await trial.stop;
+}
+
+async function startBrowserClockTrial({ dataDir, zone, profile, early, geoClockId }, sourceTab) {
+  if (browserClockTrial) throw new Error(t("environmentTrialBusy"));
+  const epoch = intentEpoch;
+  const desired = await getDesired();
+  if (!desired.on || await proxy.controlLevel() !== "controlled_by_this_extension") {
+    throw new Error(t("environmentInactive"));
+  }
+  if (browserClockTrial || epoch !== intentEpoch) throw new Error(t("environmentTrialBusy"));
+  function verifyConnection() {
+    if (epoch !== intentEpoch || (geoClockId !== undefined &&
+        (geoClockSource?.id !== geoClockId || geoClockSource.intent !== epoch ||
+          !geoClockSource.zone || geoClockSource.zone !== zone))) {
+      throw new Error(t("probeChanged"));
+    }
+  }
+  verifyConnection();
+  const marker = "about:blank#magicproxy-timezone-" + crypto.randomUUID();
+  const trial = { marker, sourceTabId: sourceTab?.id, epoch,
+    request: { dataDir, zone, profile, early, geoClockId } };
+  function verifyTrial() {
+    verifyConnection();
+    if (browserClockTrial !== trial || trial.stop) throw new Error(t("probeChanged"));
+  }
+  browserClockTrial = trial;
+  browserClockFailure = undefined;
+  try {
+    const tab = await chrome.tabs.create({ url: marker, active: false, windowId: sourceTab?.windowId });
+    trial.tabId = tab.id;
+    verifyTrial();
+    const result = await native.browserClockStart({ dataDir, marker, zone,
+      profile: profile === true, early: profile === true && early === true });
+    if (!result.active || !result.reading?.zone) throw new Error(t("environmentUnavailable"));
+    verifyTrial();
+    await chrome.tabs.update(tab.id, { url: "https://www.browserscan.net/ru/timezone", active: true });
+    verifyTrial();
+    trial.reading = { ...result.reading, profile: profile === true };
+    return trial.reading;
+  } catch (error) {
+    const unsupported = /unknown request type:\s*browserClockStart\b/i.test(error.message);
+    if (browserClockTrial === trial) {
+      // Older hosts reject both clock commands and never start a session.
+      if (unsupported) browserClockTrial = undefined;
+      else await stopBrowserClockTrial().catch(() => {});
+    }
+    if (trial.tabId !== undefined) await chrome.tabs.remove(trial.tabId).catch(() => {});
+    if (unsupported) {
+      error.code = "browser_clock_unsupported";
+      throw error;
+    }
+    throw error;
+  }
+}
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  const trial = browserClockTrial;
+  if (trial && (tabId === trial.tabId || (tabId === trial.sourceTabId && !trial.reading))) {
+    void stopBrowserClockTrial().catch(() => {});
+  }
+});
+
 async function savedCheckResults() {
+  if (!profileChecks.size) return [];
   const profiles = await listProfiles();
+  const defaultAdapter = await adapterDefaults(await getDefaultAdapter());
   const results = [];
   for (const profile of profiles) {
     const entry = profileChecks.get(profile.id);
-    if (entry?.fingerprint === connectionFingerprint(profile)) {
+    if (entry?.fingerprint === connectionFingerprint(withDefaultAdapter(profile, defaultAdapter))) {
       results.push({ id: profile.id, result: entry.result });
     }
   }
@@ -107,6 +271,8 @@ async function getDesired() {
 let intentEpoch = 0;
 let updating = null;
 let updatePaused = false;
+let stagedProfileEdit = null;
+let stagedDefaultAdapter;
 let desiredWrites = Promise.resolve();
 
 async function setDesired(patch) {
@@ -240,12 +406,10 @@ async function applyProxyFor(port) {
     rules: {
       proxyDomains: routing.proxyDomains || [],
       directDomains: routing.directDomains || [],
+      siteRoutes: routing.siteRoutes,
     },
-    // «Всегда напрямую» действует в ОБОИХ режимах. Раньше в режиме «весь
-    // трафик» bypassList брался из routing.bypass, которое не редактирует ни один
-    // экран, — и исключения пользователя молча переставали работать при смене
-    // режима. Синтаксис bypassList Chrome понимает те же «*.ru».
-    bypass: [...(routing.bypass || []), ...(routing.directDomains || [])],
+    // Native bypass entries may include CIDR, ports or special Chrome tokens.
+    bypass: routing.bypass || [],
   });
   // Туннель работает, а WebRTC-защиту держит кто-то другой с другой политикой —
   // редкий конфликт с другим privacy-расширением. Туннель из-за этого не рвём,
@@ -370,8 +534,10 @@ async function doReconcile(startEpoch = intentEpoch) {
     return {running:false, retryAt:recovery.nextAt, retryRequired:!!recovery.blocked};
   }
 
-  const profile = await getProfile(desired.profileId);
-  if (!profile) {
+  const saved = stagedProfileEdit?.id === desired.profileId
+    ? stagedProfileEdit
+    : await getProfile(desired.profileId);
+  if (!saved) {
     // Unrecoverable, not transient: retrying forever would pin the profile to a
     // dead port with no way out from the UI. Stand down cleanly instead.
     await proxy.clear();
@@ -384,6 +550,7 @@ async function doReconcile(startEpoch = intentEpoch) {
     return { running: false };
   }
 
+  const profile = await effectiveProfile(saved);
   // Is the core already running (same worker + host session)?
   let status = null;
   try {
@@ -418,16 +585,6 @@ async function doReconcile(startEpoch = intentEpoch) {
   if (status && status.running && status.port && !wrongProfile) {
     port = status.port;
   } else {
-    if (wrongProfile) {
-      // chrome.proxy на время подмены остаётся направленным на тот же порт: разрыв
-      // получается fail-closed, а не утечкой напрямую в момент переключения.
-      try {
-        await native.stop();
-      } catch (e) {
-        console.warn("[sw] stop before profile switch failed:", e.message);
-      }
-      if (superseded()) return { running: false, superseded: true };
-    }
     await persistRuntime(false, desired.port, desired.profileId, fingerprint);
     port = await startCore(profile, desired.port);
   }
@@ -450,8 +607,8 @@ async function doReconcile(startEpoch = intentEpoch) {
   // заново.
   await noteForeignProxy(false, true);
   const checkPreference = await chrome.storage.local.get(STORAGE_KEYS.AUTO_CONNECTION_CHECK);
-  if (checkPreference[STORAGE_KEYS.AUTO_CONNECTION_CHECK] !== true) invalidateActiveCheck();
-  else if (!superseded() && !pendingCheck && Date.now() - (activeCheck?.checkedAt ?? 0) >= CHECK_INTERVAL_MS) {
+  if (checkPreference[STORAGE_KEYS.AUTO_CONNECTION_CHECK] !== false &&
+      !superseded() && !pendingCheck && Date.now() - (activeCheck?.checkedAt ?? 0) >= CHECK_INTERVAL_MS) {
     void checkProfile(profile, true);
   }
   // Зелёная пульсация на ПЕРЕХОДЕ в рабочее состояние — и после нажатия кнопки, и
@@ -467,6 +624,10 @@ async function doReconcile(startEpoch = intentEpoch) {
 export async function enable(profileId) {
   const id = profileId || (await getActiveProfileId());
   if (!id) throw new Error(t("errNoProfile"));
+  if (!(await getDesired()).on) sessionEthernet = undefined;
+  const epoch = intentEpoch;
+  await checkSelection(id);
+  if (epoch !== intentEpoch) return { superseded: true };
   state.lastError = null;
   await chrome.storage.local.set({recovery:{attempts:0}});
   await setDesired({ on: true, profileId: id });
@@ -492,9 +653,19 @@ export async function enable(profileId) {
 // Активный профиль хранится в двух разных ключах: ACTIVE_PROFILE_ID читает попап,
 // а цикл согласования читает desired.profileId. Попап писал только первый — отсюда
 // и брался работающий прежний сервер.
+async function checkSelection(id) {
+  const saved = await getProfile(id);
+  if (!saved) throw new Error(t("errProfileDeleted"));
+  const result = await native.test(await effectiveProfile(saved), await getRouting());
+  if (!result?.valid) throw new Error(t("configInvalid"));
+}
+
 export async function setProfile(profileId) {
   const id = profileId || null;
   if (id && !(await getProfile(id))) throw new Error(t('errProfileDeleted'));
+  // Reject unsupported imports before committing the new selection or stopping
+  // the existing proxy. The host checks the full routed config again on start.
+  if (id && (await getDesired()).on) await checkSelection(id);
   await setActiveProfileId(id);
   const desired = await getDesired();
   // Выключённому прокси переключать нечего: профиль подхватится при включении.
@@ -511,10 +682,17 @@ export async function setProfile(profileId) {
   state.lastError = null;
   await chrome.storage.local.set({recovery:{attempts:0}});
   await setDesired({ profileId: id });
+  await stopBrowserClockTrial().catch(() => {});
   try {
     const r = await reconcile();
     return { switched: true, port: r.port };
   } catch (e) {
+    if (desired.profileId && (await getDesired()).profileId === id) {
+      await setActiveProfileId(desired.profileId);
+      await setDesired({ profileId: desired.profileId });
+      if ((await getDesired()).on) await reconcileInBackground();
+      throw e;
+    }
     state.lastError = humanError(e);
     setBadge(false, true);
     await persistRuntime(false, null);
@@ -531,6 +709,7 @@ export async function disable() {
   // падал, профиль оставался без интернета: chrome.proxy указывал на порт, где
   // уже никто не слушает. Возврат связи не должен ждать ничего.
   await proxy.clear();
+  await stopBrowserClockTrial().catch(() => {});
   if (updating) {
     const operation = updating;
     await native.cancelUpdate().catch(() => {});
@@ -567,9 +746,9 @@ export async function disable() {
   return { ok: true };
 }
 
-async function getState() {
+async function getState(checkActive = false) {
+  const epoch = connectionEpoch;
   const desired = await getDesired();
-  const checkPreference = await chrome.storage.local.get(STORAGE_KEYS.AUTO_CONNECTION_CHECK);
   // Выключённое состояние проверяется на две беды сразу.
   //
   // Первая: «намерение выключено, а прокси всё ещё наш» — в нём профиль сидит без
@@ -596,15 +775,16 @@ async function getState() {
   let port = desired.port;
   // uptime ядра — единственный честный индикатор того, что туннель НЕ
   // перезапускался: если воркер MV3 всё же умирает между будильниками, ядро
-  // умирает вместе с хостом, и uptime обнуляется. Попап показывает его рядом с
-  // портом — час непрерывного счёта и есть доказательство живучести.
+  // умирает вместе с хостом, и uptime обнуляется.
   let uptimeSec = 0;
+  let traffic = null;
   if (desired.on) {
     try {
       const s = await native.status();
       running = !!(s && s.running);
       if (s && s.port) port = s.port;
       if (s && s.uptimeSec) uptimeSec = s.uptimeSec;
+      traffic = s?.traffic;
     } catch (_) {
       running = false;
     }
@@ -637,25 +817,40 @@ async function getState() {
     // Opening the popup while intended-on but not actually running heals it.
     if (!running) reconcileInBackground();
   }
+  if (checkActive && running && !updatePaused && !pendingCheck &&
+      epoch === connectionEpoch && Date.now() - (activeCheck?.checkedAt ?? 0) >= CHECK_INTERVAL_MS) {
+    const saved = await getProfile(desired.profileId);
+    const profile = saved && await effectiveProfile(saved);
+    if (profile && epoch === connectionEpoch && !updatePaused && !pendingCheck &&
+        Date.now() - (activeCheck?.checkedAt ?? 0) >= CHECK_INTERVAL_MS) {
+      void checkProfile(profile, true);
+    }
+  }
   return {
     on: desired.on,
     running,
     healing: desired.on && !running,
+    clockFailure: desired.on ? currentClockFailure()?.message : undefined,
     port,
     uptimeSec,
+    traffic: running && !updatePaused ? traffic : null,
     activeProfileId: desired.profileId,
     foreignProxy,
     updating: updatePaused,
     webrtcGuarded: desired.on ? await proxy.webRTCGuarded() : false,
-    connectionCheck: running && !updatePaused && checkPreference[STORAGE_KEYS.AUTO_CONNECTION_CHECK] === true ? activeCheck : null,
-    retryRequired: !!((await chrome.storage.local.get('recovery')).recovery?.blocked),
+    connectionCheck: running && !updatePaused && epoch === connectionEpoch ? activeCheck : null,
+    retryRequired: desired.on && !!((await chrome.storage.local.get('recovery')).recovery?.blocked),
     lastError: state.lastError,
   };
 }
 
 // --- host events ------------------------------------------------------------
 onEvent(async (evt) => {
-  if (evt.event === "log") {
+  if (evt.event === "browserClockEnded") {
+    if (browserClockTrial && browserClockTrial.marker === evt.payload?.marker && !browserClockTrial.stop) {
+      interruptBrowserClock(evt.payload.reason);
+    }
+  } else if (evt.event === "log") {
     pushLog(evt.payload.line, evt.payload.level);
   } else if (evt.event === "state") {
     // sing-box reported it stopped unexpectedly (deliberate stops emit nothing).
@@ -663,6 +858,8 @@ onEvent(async (evt) => {
     // retry according to the persistent backoff budget. Reopening the popup
     // must not create an unlimited immediate crash/restart loop.
     if (evt.payload && evt.payload.running === false) {
+      invalidateActiveCheck();
+      interruptBrowserClock();
       const desired = await getDesired();
       if (desired.on && !updatePaused) {
         await recordRecoveryFailure();
@@ -673,6 +870,7 @@ onEvent(async (evt) => {
       }
     }
   } else if (evt.event === "disconnected") {
+    interruptBrowserClock();
     invalidateActiveCheck();
     const desired = await getDesired();
     if (desired.on) {
@@ -688,6 +886,7 @@ async function updateCore() {
   if (updating) throw new Error(t('errUpdateBusy'));
   const run = native.updateCore(async () => {
     updatePaused = true;
+    await stopBrowserClockTrial().catch(() => {});
     invalidateActiveCheck();
     state.lastError = null;
     intentEpoch++;
@@ -714,6 +913,83 @@ async function updateCore() {
   }
 }
 
+async function saveProfileEdit(input) {
+  const profile = validateProfile(input);
+  const previous = profile.id ? await getProfile(profile.id) : null;
+  if (!previous) return saveProfile(profile);
+  const defaultAdapter = await adapterDefaults(await getDefaultAdapter());
+  const effective = withDefaultAdapter(profile, defaultAdapter);
+  const editsConnection = connectionFingerprint(withDefaultAdapter(previous, defaultAdapter)) !== connectionFingerprint(effective);
+  const isActive = async () => {
+    const desired = await getDesired();
+    return desired.on && desired.profileId === profile.id;
+  };
+  if (!editsConnection || !await isActive()) return saveProfile(profile);
+
+  if (updating) throw new Error(t("errUpdateBusy"));
+  const validation = await native.test(effective);
+  if (!validation?.valid) throw new Error(t("configInvalid"));
+  if (updating) throw new Error(t("errUpdateBusy"));
+
+  // Keep the durable profile intact until the replacement core has started.
+  // If the worker exits mid-edit, reconciliation will use the saved profile.
+  if (await isActive()) await chrome.storage.local.set({recovery:{attempts:0}});
+  stagedProfileEdit = profile;
+  intentEpoch++;
+  try {
+    if (await isActive()) {
+      const result = await reconcile();
+      if (!result.running && await isActive()) throw new Error(t("errCoreStart"));
+    }
+    return await saveProfile(profile);
+  } catch (error) {
+    stagedProfileEdit = null;
+    intentEpoch++;
+    // Restore the old connection only if the user still wants this profile on.
+    if (await isActive()) await reconcileInBackground();
+    throw error;
+  } finally {
+    stagedProfileEdit = null;
+  }
+}
+
+async function changeDefaultAdapter(name) {
+  if (name !== null && (typeof name !== "string" || name.length > 256 || /[\u0000-\u001f]/.test(name))) {
+    const error = new Error("Invalid network adapter name");
+    error.code = "adapter_unavailable";
+    throw error;
+  }
+  if (name === await getDefaultAdapter()) return;
+  const desired = await getDesired();
+  const profile = desired.on ? await getProfile(desired.profileId) : null;
+  if (!profile || profile.bindInterface !== undefined) return setDefaultAdapter(name);
+
+  if (updating) throw new Error(t("errUpdateBusy"));
+  const defaults = await adapterDefaults(name);
+  const validation = await native.test(withDefaultAdapter(profile, defaults));
+  if (!validation?.valid) throw new Error(t("configInvalid"));
+  if (updating) throw new Error(t("errUpdateBusy"));
+
+  await chrome.storage.local.set({ recovery: { attempts: 0 } });
+  stagedDefaultAdapter = defaults;
+  intentEpoch++;
+  invalidateActiveCheck();
+  await stopBrowserClockTrial().catch(() => {});
+  try {
+    const result = await reconcile();
+    const current = await getDesired();
+    if (!result.running && current.on && current.profileId === profile.id) throw new Error(t("errCoreStart"));
+    await setDefaultAdapter(name);
+  } catch (error) {
+    stagedDefaultAdapter = undefined;
+    intentEpoch++;
+    if ((await getDesired()).on) await reconcileInBackground();
+    throw error;
+  } finally {
+    stagedDefaultAdapter = undefined;
+  }
+}
+
 // --- message router for popup/options ---------------------------------------
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
@@ -723,7 +999,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           const result = await serializeProfileMutation(async () => {
             let result;
             switch (msg.operation) {
-              case 'save': result = await saveProfile(msg.payload); break;
+              case 'save': {
+                const saved = await saveProfileEdit(msg.payload);
+                if (!(await getActiveProfileId()) && !(await getDesired()).on) {
+                  await setActiveProfileId(saved.id);
+                }
+                return saved;
+              }
+              case "defaultAdapter": return changeDefaultAdapter(msg.payload);
               case 'import': result = await importProfiles(msg.payload); break;
               case 'delete': {
                 const desired = await getDesired();
@@ -733,11 +1016,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
                 if ((await getDesired()).profileId === msg.payload) await setDesired({profileId:null});
                 break;
               }
-              case 'routing': result = await setRouting(msg.payload); break;
+              case 'routing': result = await setRouting({ ...await getRouting(), ...msg.payload }); break;
+              case "siteRoute": {
+                await setSiteRoute(msg.payload?.host, msg.payload?.route);
+                intentEpoch++;
+                await stopBrowserClockTrial().catch(() => {});
+                const applied = (await getDesired()).on && (await reconcileInBackground())?.running === true;
+                return { applied };
+              }
               case 'select': return setProfile(msg.payload);
               default: throw new Error('Unknown profile mutation');
             }
             intentEpoch++;
+            if (msg.operation === "routing") await stopBrowserClockTrial().catch(() => {});
             if ((await getDesired()).on) await reconcile();
             return result;
           });
@@ -754,7 +1045,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse({ ok: true, data: await serializeProfileMutation(() => setProfile(msg.profileId)) });
           break;
         case "state":
-          sendResponse({ ok: true, data: await getState() });
+          sendResponse({ ok: true, data: await getState(msg.checkActive === true) });
           break;
         case "logs":
           sendResponse({ ok: true, data: state.logs });
@@ -763,14 +1054,54 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse({ ok: true, data: await native.version() });
           break;
         case "networkAdapters":
-          sendResponse({ ok: true, data: await native.networkAdapters() });
+          sendResponse({ ok: true, data: await adapterList() });
           break;
         case "test":
-          sendResponse({ ok: true, data: await native.test(msg.profile) });
+          sendResponse({ ok: true, data: await native.test(await effectiveProfile(validateProfile(msg.profile))) });
           break;
         case "checkConnection":
           sendResponse({ ok: true, data: await checkSavedProfile(msg.profileId) });
           break;
+        case "checkActiveNow":
+        case "checkActiveEnvironment":
+          sendResponse({ ok: true, data: await checkActiveConnection(msg.cmd === "checkActiveEnvironment") });
+          break;
+        case "browserClockDismiss":
+          browserClockFailure = undefined;
+          sendResponse({ ok: true });
+          break;
+        case "browserClockRetry": {
+          const request = clockRetryRequest();
+          if (!request) throw new Error(t("probeChanged"));
+          sendResponse({ ok: true, data: await startBrowserClockTrial(request, _sender?.tab) });
+          break;
+        }
+        case "browserClockStart":
+          sendResponse({ ok: true, data: await startBrowserClockTrial(msg, _sender?.tab) });
+          break;
+        case "browserClockStop":
+          await stopBrowserClockTrial();
+          browserClockFailure = undefined;
+          sendResponse({ ok: true });
+          break;
+        case "browserClockStatus": {
+          const trial = browserClockTrial;
+          if (trial?.reading && !(await native.browserClockStatus()).active && browserClockTrial === trial) {
+            interruptBrowserClock();
+          }
+          const [desired, runtime] = await Promise.all([getDesired(), getRuntime()]);
+          const connected = desired.on && runtime.running && !updatePaused &&
+            await proxy.controlLevel() === "controlled_by_this_extension";
+          sendResponse({ ok: true, data: {
+            connected: Boolean(connected),
+            geoClockId: connected && geoClockSource?.intent === intentEpoch ? geoClockSource.id : undefined,
+            reading: browserClockTrial?.reading,
+            pending: Boolean(browserClockTrial && !browserClockTrial.reading),
+            failure: currentClockFailure()?.message,
+            retryZone: connected ? clockRetryRequest()?.zone : undefined,
+          } });
+          break;
+        }
         case "connectionChecks":
           sendResponse({ ok: true, data: await savedCheckResults() });
           break;
@@ -787,8 +1118,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse({ ok: false, error: `unknown cmd: ${msg?.cmd}` });
       }
     } catch (e) {
-      state.lastError = humanError(e);
-      pushLog(e.message, 'error');
+      if (!["siteRoute", "defaultAdapter"].includes(msg?.operation) && e.code !== "browser_clock_unsupported") {
+        // Form, diagnostic and host discovery errors have their own UI. A
+        // failed adapter listing must not leave the disconnected popup red.
+        if (["enable", "disable", "setProfile", "state"].includes(msg?.cmd)) state.lastError = humanError(e);
+        pushLog(e.message, 'error');
+      }
       sendResponse({ ok: false, error: humanError(e), code:e.code || null });
     }
   })();
@@ -809,6 +1144,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 chrome.proxy.settings.onChange.addListener(async (details) => {
   const desired = await getDesired();
   const level = details.levelOfControl;
+  if (level !== "controlled_by_this_extension") {
+    invalidateActiveCheck();
+    await stopBrowserClockTrial().catch(() => {});
+  }
   // Читается ДО noteForeignProxy: та сбрасывает флаг, а он нам нужен как признак
   // «мы уже сообщили о перехвате».
   const rt = await getRuntime();
@@ -856,7 +1195,7 @@ chrome.proxy.settings.onChange.addListener(async (details) => {
 
 // --- lifecycle --------------------------------------------------------------
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === KEEPALIVE_ALARM) reconcileInBackground();
+  if (alarm.name === KEEPALIVE_ALARM) return reconcileInBackground();
 });
 
 // Browser start: restore the proxy if it was intended on (auto-reconnect),

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru" data-magic-theme="dark">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="../common/palette.css">
+    <link rel="stylesheet" href="../common/appearance.css">
+    <link rel="stylesheet" href="../common/pages.css">
+    <link rel="stylesheet" href="../options/options.css">
+    <script type="module" src="../common/appearance.js"></script>
+    <script type="module" src="environment.js"></script>
+    <title>MagicProxy</title>
+  </head>
+  <body>
+    <main id="environment" class="stack">
+      <div class="spread">
+        <h1 data-i18n="diagnostics"></h1>
+        <button id="environment-check" class="primary" data-icon="diagnostics" data-i18n="environmentRun"></button>
+      </div>
+      <section id="clock-alert" class="box stack" hidden>
+        <p id="clock-message" role="alert"></p>
+        <div class="row">
+          <button id="clock-retry" class="primary" hidden></button>
+          <button id="clock-dismiss" data-i18n="clockDismiss"></button>
+        </div>
+      </section>
+      <section class="box">
+        <h2 data-i18n="environmentIp">Выходной IP подключения</h2>
+        <p data-i18n="environmentIpHint">MagicProxy проверяет активное подключение запросом к ipify через локальное ядро. Правила браузера могут отправлять отдельные сайты другим маршрутом.</p>
+        <p id="exit-ip" role="status"></p>
+        <p><a href="https://api64.ipify.org/" target="_blank" rel="noopener noreferrer" data-i18n="environmentBrowserIp">Посмотреть IP вкладки на ipify</a></p>
+        <details>
+          <summary data-i18n="environmentCompareIp"></summary>
+          <p class="hint" data-i18n="environmentCompareIpHint"></p>
+          <p><a href="https://api.ipify.org/" target="_blank" rel="noopener noreferrer">IPv4</a> · <a href="https://api6.ipify.org/" target="_blank" rel="noopener noreferrer">IPv6</a></p>
+          <label for="tab-ip" data-i18n="environmentTabIp"></label>
+          <input id="tab-ip" type="text" autocomplete="off" spellcheck="false" maxlength="64">
+          <p id="tab-comparison" role="status"></p>
+        </details>
+      </section>
+      <section class="box">
+        <h2 data-i18n="environmentClock">Время, которое сообщает браузер</h2>
+        <p><output id="browser-time"></output></p>
+        <p><code id="browser-zone"></code></p>
+        <h3 data-i18n="environmentGeoTitle">Время по выходному IP</h3>
+        <p class="hint" data-i18n="environmentGeoHint">При проверке выходной IP отправляется в ipwho.is через активный прокси для оценки часового пояса.</p>
+        <p id="geo-status" role="status"></p>
+        <p id="geo-time" hidden></p>
+        <p><label><input id="auto-geo-zone" type="checkbox"> <span data-i18n="environmentGeoAuto"></span></label></p>
+        <p id="geo-action" hidden><button id="use-geo-zone" type="button" class="secondary" data-i18n="environmentUseGeo">Выбрать пояс по IP</button></p>
+        <label for="expected-zone" data-i18n="environmentExpected">Ожидаемый часовой пояс (по желанию)</label>
+        <input id="zone-search" type="search" data-i18n-placeholder="environmentZoneSearch" autocomplete="off" spellcheck="false">
+        <select id="expected-zone">
+          <option value="" data-i18n="environmentZoneNone">Выбери часовой пояс</option>
+        </select>
+        <p class="hint" data-i18n="environmentApplyHint">Выбор меняет время в отчёте MagicProxy. Для сайтов продолжает действовать часовой пояс браузера.</p>
+        <p id="expected-time" hidden></p>
+        <p id="zone-result" role="status"></p>
+        <p><a href="https://browserleaks.com/javascript" target="_blank" rel="noopener noreferrer" data-i18n="environmentExternalClock">Сверить на BrowserLeaks → Date/Time → System Time</a></p>
+      </section>
+      <details class="box" id="clock-controls">
+        <summary data-i18n="environmentTrialTitle"></summary>
+        <div class="stack">
+        <p data-i18n="environmentTrialHint">В Chrome 144 или новее включи удалённую отладку в chrome://inspect/#remote-debugging. При запуске теста Chrome попросит подтвердить подключение.</p>
+        <details>
+          <summary data-i18n="environmentTrialCustomPath">Нестандартная папка данных Chrome</summary>
+          <p data-i18n="environmentTrialCustomPathHint">В chrome://version посмотри путь к профилю и убери последнюю папку, например Default.</p>
+          <label for="chrome-data-dir" data-i18n="environmentTrialPath">Папка данных Chrome</label>
+          <input id="chrome-data-dir" type="text" autocomplete="off" spellcheck="false">
+        </details>
+        <p><label><input id="browser-clock-profile" type="checkbox"> <span data-i18n="environmentTrialProfile">Применять к обычным вкладкам текущего профиля</span></label></p>
+        <p class="hint" data-i18n="environmentTrialProfileHint">Новая вкладка может прочитать системный пояс до подключения MagicProxy.</p>
+        <p><label><input id="browser-clock-early" type="checkbox" disabled> <span data-i18n="environmentTrialEarly">Применять пояс до первого скрипта</span></label></p>
+        <p class="hint" data-i18n="environmentTrialEarlyHint">Пояс применяется уже на стандартной странице «Новая вкладка». Chrome кратко приостанавливает новые вкладки и фоновые сценарии. В других профилях MagicProxy сразу возобновляет их работу с прежним поясом.</p>
+        <div class="actions">
+          <button class="primary" id="browser-clock-start" type="button" data-i18n="environmentTrialStart" disabled>Применить выбранный пояс</button>
+          <button id="browser-clock-stop" type="button" class="secondary" data-i18n="environmentTrialStop" disabled>Вернуть системный пояс</button>
+        </div>
+        <p id="browser-clock-status" role="status"></p>
+        <p id="trial-comparison" role="status"></p>
+        </div>
+      </details>
+      <section class="box">
+        <h2>WebRTC</h2>
+        <p id="webrtc-policy"></p>
+        <p id="webrtc-verdict" role="status"></p>
+        <p id="webrtc-local"></p>
+        <p data-i18n="environmentRtcHint">Локальная проба ICE выполняется без STUN и TURN. Она показывает только кандидаты, доступные этой странице.</p>
+        <p><a href="https://browserleaks.com/webrtc" target="_blank" rel="noopener noreferrer" data-i18n="environmentExternalRtc">Проверить публичный WebRTC IP на BrowserLeaks</a></p>
+      </section>
+    </main>
+    <footer class="page-footer"><div class="brand-attribution">by <img class="brand-dark" src="../../assets/brand/magicmax-dark.svg" alt="MagicMax"><img class="brand-light" src="../../assets/brand/magicmax-light.svg" alt="MagicMax"></div></footer>
+  </body>
+</html>

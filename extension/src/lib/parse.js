@@ -3,7 +3,9 @@
 // Supports: vless://, vmess://, trojan://, ss://, hysteria2:// (and hy2://),
 // tuic://, socks://, http://. A subscription is base64 text with one link per line.
 
-import { normalizeHost } from './schema.js';
+import { normalizeHost, validateProfile } from './schema.js';
+
+class ShareLinkError extends Error {}
 
 function b64decode(s) {
   // URL-safe + padding tolerant.
@@ -144,7 +146,7 @@ function splitCred(cred) {
   const i = dec.indexOf(":");
   // Ошибки парсера показываются пользователю как есть — по-английски, как и
   // остальные технические сообщения.
-  if (i < 0) throw new Error("shadowsocks: userinfo is not method:password");
+  if (i < 0) throw new ShareLinkError("shadowsocks: userinfo is not method:password");
   return [dec.slice(0, i), dec.slice(i + 1)];
 }
 
@@ -154,31 +156,33 @@ function parseShadowsocks(url) {
   // or ss://base64(method:password@host:port)#name
   const hashIdx = url.indexOf("#");
   const name = hashIdx >= 0 ? decodeURIComponent(url.slice(hashIdx + 1)) : "";
-  let body = url.slice("ss://".length, hashIdx >= 0 ? hashIdx : undefined);
-  let method, password, host, port;
-  if (body.includes("@")) {
-    const atIdx = body.lastIndexOf("@");
-    const cred = body.slice(0, atIdx);
-    const hostport = body.slice(atIdx + 1);
-    [method, password] = splitCred(cred);
-    const lastColon = hostport.lastIndexOf(":");
-    host = hostport.slice(0, lastColon);
-    port = hostport.slice(lastColon + 1).split("?")[0];
-  } else {
-    const dec = b64decode(body);
-    const atIdx = dec.lastIndexOf("@");
-    const cred = dec.slice(0, atIdx);
-    const hostport = dec.slice(atIdx + 1);
-    [method, password] = splitCred(cred);
-    const lastColon = hostport.lastIndexOf(":");
-    host = hostport.slice(0, lastColon);
-    port = hostport.slice(lastColon + 1);
+  const body = url.slice("ss://".length, hashIdx >= 0 ? hashIdx : undefined);
+  const queryStart = body.indexOf("?");
+  const params = new URLSearchParams(queryStart < 0 ? "" : body.slice(queryStart + 1));
+  if (params.getAll("plugin").some(Boolean)) {
+    throw new ShareLinkError("shadowsocks: plugins in share links are not supported");
   }
+  const authority = (queryStart < 0 ? body : body.slice(0, queryStart)).replace(/\/$/, "");
+  const legacy = !authority.includes("@");
+  const decoded = legacy ? b64decode(authority) : authority;
+  const atIdx = decoded.lastIndexOf("@");
+  const address = /^(\[[^\]]+\]|[^:[\]\/]+):(\d+)$/.exec(decoded.slice(atIdx + 1));
+  const port = Number(address?.[2]);
+  if (atIdx < 1 || !address || port < 1 || port > 65535) {
+    throw new ShareLinkError("shadowsocks: expected a server address and port");
+  }
+  const host = address[1];
+  const credentials = decoded.slice(0, atIdx);
+  const separator = credentials.indexOf(":");
+  if (legacy && separator < 1) throw new ShareLinkError("shadowsocks: missing method or password");
+  const [method, password] = legacy
+    ? [credentials.slice(0, separator), credentials.slice(separator + 1)]
+    : splitCred(credentials);
   return {
     type: "shadowsocks",
     name: name || host,
     server: host,
-    port: Number(port) || 443,
+    port,
     method,
     password,
     tls: { enabled: false },
@@ -243,7 +247,7 @@ function parseProxyUri(url, type) {
     ...(type === 'socks' ? {socksVersion: u.protocol === 'socks4:' ? '4' : u.protocol === 'socks4a:' ? '4a' : '5'} : {}),
     name: decodeURIComponent(u.hash.slice(1)) || u.hostname,
     server: u.hostname,
-    port: Number(u.port) || (type === "http" ? (isHttps ? 443 : 8080) : 1080),
+    port: Number(u.port) || (type === "http" ? (isHttps ? 443 : 80) : 1080),
     username: u.username ? decodeURIComponent(u.username) : undefined,
     password: u.password ? decodeURIComponent(u.password) : undefined,
     // https:// = HTTP proxy tunnelled over TLS (HTTPS proxy).
@@ -302,6 +306,8 @@ function parseHysteria1(url) {
 
 function parseSsh(url) {
   const u = new URL(url);
+  const hostKey = u.searchParams.get("hostKey")?.trim();
+  if (!hostKey) throw new ShareLinkError("ssh: hostKey is not set");
   return {
     type: "ssh",
     name: decodeURIComponent(u.hash.slice(1)) || u.hostname,
@@ -309,6 +315,7 @@ function parseSsh(url) {
     port: Number(u.port) || 22,
     username: u.username ? decodeURIComponent(u.username) : "root",
     password: u.password ? decodeURIComponent(u.password) : undefined,
+    hostKey,
     tls: { enabled: false },
   };
 }
@@ -319,15 +326,17 @@ function parseSsh(url) {
  * Without this, parseLink() routes any http(s):// input to parseProxyUri and a
  * provider's subscription link silently becomes an "HTTP proxy on port 443"
  * profile that imports cleanly and never works. The discriminator is the path: a
- * proxy URL is host:port with no path, a subscription is a fetchable URL with one.
- * Matching on the scheme alone would reject genuine HTTPS-proxy links.
+ * proxy URL is host:port with no path and may have known TLS options. A
+ * subscription usually has a path or a token in the query.
  */
 export function looksLikeSubscriptionUrl(text) {
   const t = String(text || "").trim();
   if (!/^https?:\/\/\S+$/i.test(t)) return false;
   try {
     const u = new URL(t);
-    return u.pathname.length > 1 && u.username === "" && u.password === "";
+    if (u.username || u.password) return false;
+    return u.pathname.length > 1 || [...u.searchParams.keys()]
+      .some(key => !["sni", "insecure", "allowInsecure"].includes(key));
   } catch (_) {
     return false;
   }
@@ -350,7 +359,7 @@ function parseRawLink(raw) {
     return parseProxyUri(url, "socks");
   if (url.startsWith("http://") || url.startsWith("https://"))
     return parseProxyUri(url, "http");
-  throw new Error(`unsupported link scheme: ${url.slice(0, 12)}…`);
+  throw new ShareLinkError("unsupported link scheme");
 }
 
 export function parseLink(raw) {
@@ -364,27 +373,32 @@ export function parseLink(raw) {
  * Parse a subscription (base64 or plaintext, one link per line) into profiles.
  * Invalid lines are skipped and returned in `errors`.
  */
-export function parseSubscription(text) {
-  let content = text.trim();
+export function parseSubscription(text, maxLines = Infinity) {
+  let content = text;
   // Subscriptions are usually base64 of the whole body.
   if (!/:\/\//.test(content)) {
     try {
-      content = b64decode(content);
+      content = b64decode(content.trim());
     } catch {
       /* leave as-is */
     }
   }
-  const lines = content
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const lines = content.split(/\r?\n/);
+  if (lines.length > maxLines) return { tooManyLines: true };
   const profiles = [];
   const errors = [];
-  for (const line of lines) {
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.trim();
+    if (!line) continue;
     try {
-      profiles.push(parseLink(line));
+      if (looksLikeSubscriptionUrl(line)) throw new ShareLinkError("Nested subscription URL");
+      profiles.push(validateProfile(parseLink(line)));
     } catch (e) {
-      errors.push({ line, error: e.message });
+      // Built-in errors (e.g. JSON.parse in V8) can quote the original credentials.
+      const error = e instanceof ShareLinkError || e.code === "invalid_profile"
+        ? e.message
+        : "Malformed share link or encoded settings";
+      errors.push({ lineNumber: index + 1, error });
     }
   }
   return { profiles, errors };

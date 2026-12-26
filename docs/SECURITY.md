@@ -39,11 +39,9 @@ direct UDP), and if another extension controls the WebRTC policy, MagicProxy
 cannot override it — it reports this in the popup and core log. Verify yourself at
 browserleaks.com/webrtc with the proxy on.
 
-**DNS.** Destination hostnames are resolved through the tunnel, so they are not
-exposed to your local network. One exception is unavoidable: the hostname of your
-own proxy server is resolved locally by your operating system's resolver, because
-that lookup has to happen before the tunnel exists. Use a server address that is
-not itself subject to DNS interference, or specify it by IP.
+**DNS.** The operating system resolves the proxy server name before connecting.
+VLESS and SOCKS5 forward destination hostnames to the proxy. The RemoteDNS
+setting applies only to WireGuard. Direct routes use ordinary DNS settings.
 
 **SSH profiles verify the server's host key — and refuse to run without one.**
 An SSH tunnel that accepts any host key hands your password to the first
@@ -69,33 +67,22 @@ connectivity in that profile instead of leaking traffic. This is intentional.
 
 ## Supply chain
 
-The networking core is [sing-box](https://github.com/SagerNet/sing-box) by SagerNet
-(GPL-3.0-or-later). It is **bundled inside the installer** at a pinned version — the
-installer downloads nothing at install time, so installation works on a network
-where GitHub is unreachable. The pinned version and a link to its corresponding
-source are in [`third-party/sing-box/`](../app/third-party/sing-box/).
+MagicCore 0.1.1 ships with the Windows host. The build verifies the pinned archive,
+the manifest and the Windows client. The host checks the client digest before use.
+The MagicCore folder contains the license, third-party notices, dependency sources
+and software bill of materials. Reinstall the matching Windows package to restore
+a missing or damaged client.
 
-Every MagicProxy binary is built in public GitHub Actions CI from the tagged commit,
-with build provenance attested via Sigstore. Verify a download:
+Compare the following result with `SHA256SUMS.txt` from the same release.
 
 ```powershell
-Get-FileHash .\MagicProxy-Setup.exe -Algorithm SHA256
-```
-
-Compare against `SHA256SUMS.txt` in the release. With the GitHub CLI you can also
-verify provenance cryptographically:
-
-```
-gh attestation verify MagicProxy-Setup.exe --repo MagicMaxLabs/MagicProxy
+Get-FileHash .\MagicProxy-Setup-0.4.1.exe -Algorithm SHA256
 ```
 
 **The Windows host and installer are currently unsigned.** Code signing is
 planned but has not been configured. SmartScreen may warn on unrecognized builds;
 a valid signature alone does not guarantee immediate SmartScreen reputation.
 SHA-256 and build provenance are separate checks and do not replace Authenticode.
-
-Antivirus engines regularly flag proxy tools written in Go as false positives. If
-yours objects, the source and the CI build log for that exact binary are public.
 
 ---
 
@@ -104,5 +91,4 @@ yours objects, the source and the CI build log for that exact binary are public.
 **In scope:** the browser extension, the native messaging host, the installer, and
 the core configuration MagicProxy generates.
 
-**Out of scope:** vulnerabilities in sing-box itself (report those upstream), and the
-security or trustworthiness of the proxy server you choose to connect to.
+**Out of scope** is the security or trustworthiness of a proxy server you choose.

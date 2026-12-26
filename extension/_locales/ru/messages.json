@@ -1,9 +1,33 @@
 {
+  "clockWarning": { "message": "Сбой часового пояса" },
+  "clockRetry": { "message": "Повторить для" },
+  "clockDismiss": { "message": "Закрыть" },
+  "environmentTrialTimeout": {
+    "message": "Chrome не ответил вовремя. Подстройка часового пояса остановлена. После повторного запуска обнови открытые страницы."
+  },
+  "environmentGeoAuto": {"message":"При каждой проверке окружения выбирать пояс по IP"},
+  "environmentZoneSearch": {"message":"Поиск по названию, например Tokyo или New York"},
+  "environmentZoneEmpty": {"message":"Нет совпадений. Измени запрос."},
+  "environmentTrialMatchesIp": {"message":"При запуске тестовая вкладка подтвердила пояс, который сейчас определён по IP."},
+  "environmentTrialDiffersIp": {"message":"Пояс тестовой вкладки при запуске отличается от текущей оценки по IP."},
+  "environmentCompareIp": {"message":"Сравнить IP вкладки с выходом прокси"},
+  "environmentCompareIpHint": {"message":"Открой ipify по ссылке выше и вставь адрес сюда. Сравнение выполняется локально. Отдельно можно проверить IPv4 и IPv6. К ссылкам применяются правила браузера."},
+  "environmentTabIp": {"message":"IP из вкладки ipify"},
+  "environmentIpInvalid": {"message":"Вставь только адрес IPv4 или IPv6."},
+  "environmentIpFirst": {"message":"Сначала нажми «Проверить окружение»."},
+  "environmentIpMatch": {"message":"Адреса совпадают для этого запроса."},
+  "environmentIpFamilies": {"message":"Один адрес IPv4, другой IPv6. Сравни адреса одного типа."},
+  "environmentIpMismatch": {"message":"Адреса отличаются. Проверь правила для ipify и возможную смену выходного IP."},
+  "environmentRtcGuarded": {"message":"Браузер ограничивает прямой UDP для WebRTC."},
+  "environmentRtcOpen": {"message":"Политика WebRTC допускает UDP вне прокси. Локальная проверка не определяет публичный IP."},
+  "reloadAdapters": {"message":"Обновить список"},
+  "adapterListEmpty": {"message":"Компонент не вернул ни одного адаптера. Проверь подключение и обнови список."},
+  "adapterVersionWarning": {"message":"Версии различаются. Компонент Windows $HOST$, расширение $EXT$. Установи обе части из одного комплекта и перезагрузи расширение.","placeholders":{"host":{"content":"$1"},"ext":{"content":"$2"}}},
   "extName": {
     "message": "MagicProxy — прокси одного профиля браузера"
   },
   "extDescription": {
-    "message": "Прокси для одного профиля браузера через ваш сервер. Требуется фоновый компонент MagicProxy для Windows."
+    "message": "Прокси для одного профиля браузера через твой сервер. Требуется фоновый компонент MagicProxy для Windows."
   },
   "titleOn": {
     "message": "MagicProxy — включено"
@@ -12,7 +36,7 @@
     "message": "MagicProxy — выключено"
   },
   "titleError": {
-    "message": "MagicProxy — ошибка, откройте расширение"
+    "message": "MagicProxy — ошибка, открой расширение"
   },
   "errProfileDeleted": {
     "message": "профиль удалён — прокси выключен"
@@ -21,7 +45,7 @@
     "message": "WebRTC: политикой управляет другое расширение — реальный IP может быть виден сайтам"
   },
   "tunHint": {
-    "message": "MagicProxy: обнаружен активный TUN-адаптер ($ADAPTERS$). Другой прокси-клиент перехватывает весь трафик системы, включая наше соединение с твоим сервером — из-за двойного проксирования проверка не проходит. Переключи тот клиент в обычный режим прокси или добавь адрес твоего сервера в его обход.",
+    "message": "MagicProxy: обнаружен активный TUN-адаптер ($ADAPTERS$), а рукопожатие с сервером завершилось ошибкой. Этот адаптер может влиять на маршрут до сервера. Проверь выбранный адаптер и правила маршрутизации VPN.",
     "placeholders": {
       "adapters": {
         "content": "$1"
@@ -29,7 +53,7 @@
     }
   },
   "errProxyForeign": {
-    "message": "прокси управляется другим расширением — отключите его и попробуйте снова"
+    "message": "прокси управляется другим расширением — отключи его и попробуй снова"
   },
   "errProxyBlocked": {
     "message": "браузер не позволяет управлять настройками прокси в этом профиле"
@@ -53,27 +77,15 @@
     "message": "Проверяю…"
   },
   "statusCheckingConn": {
-    "message": "Проверяю соединение…"
+    "message": "Проверяю связь…"
   },
-  "statusActive": {
-    "message": "Активно · 127.0.0.1:$PORT$ · $UPTIME$",
-    "placeholders": {
-      "port": {
-        "content": "$1"
-      },
-      "uptime": {
-        "content": "$2"
-      }
-    }
-  },
+  "popupExitIpLabel": { "message": "Выходной IP" },
+  "popupUptimeLabel": { "message": "Время подключения" },
   "statusHealing": {
     "message": "Восстанавливаю соединение…"
   },
   "statusOffForeign": {
     "message": "Выключено. Прокси профиля занят другим расширением"
-  },
-  "statusOff": {
-    "message": "Выключено"
   },
   "statusSwitching": {
     "message": "Переключаю профиль…"
@@ -117,19 +129,45 @@
     "message": "Фоновый компонент не разрешает подключение этому расширению"
   },
   "errSshHostKey": {
-    "message": "SSH: не задан hostKey. Выполните «ssh-keyscan -t ed25519 <сервер>» и вставьте строку «ssh-ed25519 AAAA…» в поле hostKey профиля"
+    "message": "Узнай публичный ключ SSH-сервера у его владельца по доверенному каналу. Вставь его в поле hostKey профиля SSH или в параметр hostKey ссылки в URL-кодировке."
   },
   "importTitle": {
     "message": "Импорт"
   },
   "importHint": {
-    "message": "Вставьте одну или несколько ссылок (vless://, vmess://, trojan://, ss://, hysteria2://, tuic://) — по одной на строку — или base64-подписку."
+    "message": "Вставь ссылку на сервер или подписку, список серверов либо экспортированный JSON."
   },
   "importBtn": {
     "message": "Импортировать"
   },
-  "importSubscriptionUrl": {
-    "message": "Это ссылка на подписку. Загрузка подписок по ссылке пока не поддерживается — открой её в браузере и вставь сюда её содержимое."
+  "subscriptionPermission": {
+    "message": "Для импорта разреши доступ к сайту подписки."
+  },
+  "subscriptionHttpsRequired": {
+    "message": "Для загрузки нужна HTTPS-ссылка. Можно вставить текст подписки."
+  },
+  "subscriptionUnavailable": {
+    "message": "Не удалось подключиться к сайту подписки. Проверь ссылку и подключение."
+  },
+  "subscriptionTimeout": {
+    "message": "Сайт подписки не ответил вовремя."
+  },
+  "subscriptionRedirect": {
+    "message": "Ссылка перенаправляет. Вставь конечную HTTPS-ссылку или текст подписки."
+  },
+  "subscriptionFormat": {
+    "message": "Сайт не вернул список ссылок на серверы или подписку в Base64."
+  },
+  "subscriptionTooLarge": {
+    "message": "Подписка слишком большая для импорта."
+  },
+  "subscriptionHttpError": {
+    "message": "Сайт подписки вернул HTTP $STATUS$.",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
   },
   "importedCount": {
     "message": "Импортировано: $N$",
@@ -145,6 +183,13 @@
       "n": {
         "content": "$1"
       }
+    }
+  },
+  "importErrorLine": {
+    "message": "Строка $ROW$: $REASON$",
+    "placeholders": {
+      "row": { "content": "$1" },
+      "reason": { "content": "$2" }
     }
   },
   "importedErrors": {
@@ -180,7 +225,7 @@
     "message": "Экспортировать нечего — профилей нет."
   },
   "exportDone": {
-    "message": "Сохранено профилей: $N$. Файл содержит пароли и ключи — храните его как пароль.",
+    "message": "Сохранено профилей: $N$. Файл содержит пароли и ключи — храни его как пароль.",
     "placeholders": {
       "n": {
         "content": "$1"
@@ -216,22 +261,66 @@
     "message": "Маршрутизация"
   },
   "routingModeLabel": {
-    "message": "Режим"
+    "message": "Основной маршрут"
   },
   "routingModeAll": {
-    "message": "Весь трафик через прокси"
+    "message": "Через прокси, кроме исключений"
   },
   "routingModeRules": {
-    "message": "По правилам (PAC)"
+    "message": "По списку доменов"
   },
   "proxyDomainsLabel": {
-    "message": "Через прокси только эти домены (по одному на строку; пусто = всё кроме direct-списка):"
+    "message": "Через прокси только эти домены. Пустой список — все, кроме исключений."
   },
   "directDomainsLabel": {
-    "message": "Всегда напрямую, в любом режиме (bypass):"
+    "message": "Напрямую в обоих режимах"
   },
   "saveRoutingBtn": {
     "message": "Сохранить маршрутизацию"
+  },
+  "popupSiteRule": {
+    "message": "Правило для сайта $HOST$",
+    "placeholders": { "host": { "content": "$1" } }
+  },
+  "popupBack": { "message": "Назад" },
+  "siteRouteDirect": {
+    "message": "Напрямую"
+  },
+  "siteRouteProxy": {
+    "message": "Через прокси"
+  },
+  "siteRouteApplied": {
+    "message": "Правило применено. Обнови страницу."
+  },
+  "siteRouteSaved": {
+    "message": "Правило сохранено. Оно действует при включённом прокси."
+  },
+  "siteRouteTabChanged": {
+    "message": "Сайт сменился. Открой MagicProxy снова."
+  },
+  "siteRouteInvalid": {
+    "message": "Для этого адреса быстрое правило недоступно."
+  },
+  "siteRoutesLegacyBypass": {
+    "message": "В основном режиме правила сайтов требуют исключений без портов и сетевых диапазонов. Проверь маршрутизацию."
+  },
+  "siteRoutesEmpty": { "message": "Правил пока нет." },
+  "siteRoutesTitle": {
+    "message": "Правила сайтов"
+  },
+  "siteRouteRemove": {
+    "message": "Удалить"
+  },
+  "siteRouteRemoveHost": {
+    "message": "Удалить правило для $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "siteRouteRemoved": {
+    "message": "Правило сайта удалено."
   },
   "routingSaved": {
     "message": "Сохранено ✓ — при включённом прокси правила применятся в течение полуминуты"
@@ -240,7 +329,7 @@
     "message": "Обновления ядра"
   },
   "updatesHint": {
-    "message": "Ядро sing-box отвечает за все протоколы. Держи его свежим."
+    "message": "MagicCore обновляется вместе с компонентом Windows."
   },
   "checkUpdateBtn": {
     "message": "Проверить обновления"
@@ -285,13 +374,13 @@
     "message": "Данные"
   },
   "dataStored": {
-    "message": "<strong>Хранится в этом профиле браузера.</strong> Профили серверов вместе с данными для подключения — UUID, пароли, ключи, — правила маршрутизации и состояние переключателя. Всё лежит в локальном хранилище расширения, не синхронизируется и никуда не отправляется: серверов у проекта нет."
+    "message": "<strong>В профиле браузера</strong> хранятся профили серверов, пароли, ключи, правила и состояние переключателя. Синхронизации с другими устройствами нет."
   },
   "dataPassed": {
-    "message": "<strong>Передаётся фоновому компоненту</strong> на вашем же компьютере: команды «запустить» и «остановить», конфигурация выбранного сервера и ответы о состоянии. История посещений, адреса страниц и их содержимое ему не передаются никогда."
+    "message": "<strong>Локальный компонент Windows</strong> получает выбранную конфигурацию и команды управления. Для правила сайта расширение читает домен активной вкладки."
   },
   "dataNever": {
-    "message": "<strong>Не собирается вовсе:</strong> аккаунтов нет, телеметрии нет, аналитики нет. Расширение не запрашивает доступ к сайтам и ничего не внедряет в страницы."
+    "message": "Расширение не внедряет скрипты в страницы и не собирает телеметрию. Аккаунт не нужен."
   },
   "dataMoreLead": {
     "message": "Подробнее — "
@@ -312,7 +401,7 @@
     "message": "Изменить профиль"
   },
   "editorTemplateLabel": {
-    "message": "Шаблон"
+    "message": "Шаблон протокола"
   },
   "editorTemplatePlaceholder": {
     "message": "— вставить шаблон типа —"
@@ -341,7 +430,7 @@
     "message": "Конфиг валиден ✓"
   },
   "configInvalid": {
-    "message": "невалидный конфиг"
+    "message": "Ядро не приняло настройки подключения."
   },
   "obTitle": {
     "message": "MagicProxy — установка"
@@ -353,7 +442,7 @@
     "message": "Всё установлено"
   },
   "obHostInfo": {
-    "message": "Компонент $HOST$, ядро $CORE$",
+    "message": "Компонент $HOST$ · ядро $CORE$",
     "placeholders": {
       "host": {
         "content": "$1"
@@ -418,16 +507,13 @@
     "message": "Фоновый компонент есть, но сетевое ядро не запускается"
   },
   "obCoreBody1": {
-    "message": "Чаще всего это антивирус: прокси-утилиты попадают под эвристики и <code>sing-box.exe</code> отправляется в карантин. Файл при этом установлен, докачивать ничего не нужно."
+    "message": "Проверь, что <code>magicproxy-core.exe</code> и компонент Windows из одного комплекта."
   },
   "obCoreBody2": {
-    "message": "Проверь карантин антивируса и добавь папку MagicProxy в исключения, затем нажми «Проверить снова». Если не помогло — переустанови."
+    "message": "Переустанови MagicProxy из проверенного выпуска и повтори проверку."
   },
   "obEmptyLink": {
     "message": "Вставь ссылку на сервер."
-  },
-  "obSubscriptionLink": {
-    "message": "Похоже, это ссылка на подписку, а не на сервер. Открой настройки — там есть импорт подписок."
   },
   "obParseFail": {
     "message": "Не удалось разобрать ссылку: $ERR$",
@@ -485,16 +571,13 @@
     }
   },
   "statusUpdating": {
-    "message": "Обновляем ядро; трафик заблокирован до завершения. OFF отменяет операцию."
+    "message": "Идёт обновление. Трафик заблокирован. Выключение отменит обновление."
   },
   "statusRetryRequired": {
-    "message": "Автовосстановление остановлено после повторных ошибок. Выключите и включите прокси, чтобы повторить."
-  },
-  "statusConnectionUnverified": {
-    "message": "Ожидаю результат проверки связи."
+    "message": "Автовосстановление остановлено. Попробуй подключиться снова."
   },
   "errInvalidProfile": {
-    "message": "В профиле неверные или незаполненные поля. Проверьте значения."
+    "message": "В профиле неверные или незаполненные поля. Проверь значения."
   },
   "errCoreStart": {
     "message": "Не удалось запустить ядро. Подробности в диагностических логах."
@@ -506,7 +589,7 @@
     "message": "Помощник не смог выполнить операцию. Подробности в диагностических логах."
   },
   "errCorePolicyPending": {
-    "message": "Обновление ядра приостановлено до завершения проверки безопасности и приёмки новой сборки."
+    "message": "В этом выпуске ядро обновляется вместе с Windows-компонентом. Запусти установщик из нового релиза MagicProxy."
   },
   "themeLabel": {
     "message": "Тема"
@@ -520,9 +603,6 @@
   "themeDark": {
     "message": "Тёмная"
   },
-  "popupScope": {
-    "message": "Только этот профиль браузера"
-  },
   "popupConnection": {
     "message": "Подключение"
   },
@@ -533,7 +613,27 @@
     "message": "Компонент недоступен"
   },
   "popupConnectionError": {
-    "message": "Ошибка подключения"
+    "message": "Ошибка связи"
+  },
+  "popupSettings": { "message": "Настройки" },
+  "diagnosticLogs": { "message": "Журнал диагностики" },
+  "diagnosticLogsEmpty": { "message": "Записей пока нет." },
+  "popupServerChecked": { "message": "Подключено" },
+  "popupServerCheckFailed": { "message": "Проверка связи не удалась" },
+  "byteUnit": {"message":"Б"},
+  "kibUnit": {"message":"КиБ"},
+  "mibUnit": {"message":"МиБ"},
+  "gibUnit": {"message":"ГиБ"},
+  "tibUnit": {"message":"ТиБ"},
+  "trafficDownload": { "message": "Приём" },
+  "trafficUpload": { "message": "Отдача" },
+  "trafficRateUnit": {
+    "message": "$UNIT$/с",
+    "placeholders": { "unit": { "content": "$1" } }
+  },
+  "trafficSessionTotal": {
+    "message": "За сеанс $TOTAL$",
+    "placeholders": { "total": { "content": "$1" } }
   },
   "popupStateOn": {
     "message": "Прокси включён"
@@ -545,7 +645,7 @@
     "message": "Нет подключений"
   },
   "popupEmptyHelp": {
-    "message": "Добавь подключение в профилях и настройках."
+    "message": "Добавь первый сервер по ссылке или импортируй подписку."
   },
   "popupOffHelp": {
     "message": "Выбранный сервер применяется только к этому профилю браузера."
@@ -576,11 +676,11 @@
   "connectionCheckColumn": {
     "message": "Связь"
   },
-  "autoConnectionCheckLabel": { "message": "Проверять активное подключение автоматически" },
-  "autoConnectionCheckHint": { "message": "Пока прокси включён, MagicProxy обращается к api64.ipify.org через прокси примерно раз в две минуты. Сервис видит выходной IP прокси и метаданные запроса." },
+  "autoConnectionCheckLabel": { "message": "Проверять активное подключение в фоне" },
+  "autoConnectionCheckHint": { "message": "Включено по умолчанию. Пока прокси включён, фоновая проверка выполняется каждые две минуты. При открытии расширения устаревший результат обновляется. Сервис api64.ipify.org видит IP прокси и параметры запроса." },
   "errCheckPreference": { "message": "Не удалось загрузить или сохранить настройку автопроверки." },
   "connectionCheckHint": {
-    "message": "Проверка открывает api64.ipify.org через выбранный прокси. Активное подключение проверяется автоматически раз в 2 минуты."
+    "message": "Проверка открывает api64.ipify.org через выбранный прокси. Попап проверяет активное подключение, если свежего результата ещё нет."
   },
   "connectionCheckPending": {
     "message": "Ещё не проверено"
@@ -624,6 +724,16 @@
   "probeChanged": {
     "message": "Подключение изменилось. Повтори проверку."
   },
+  "probeTcpTimeout": { "message": "Сервер не ответил на TCP-подключение вовремя." },
+  "probeTcpFailed": { "message": "Не удалось установить TCP-соединение с сервером." },
+  "probeRealityHandshake": { "message": "Не удалось установить соединение REALITY." },
+  "probeRealityAuth": { "message": "Не прошла проверка подлинности REALITY." },
+  "probeTlsFailed": { "message": "Не удалось установить TLS-соединение с сервером." },
+  "probeTimeout": { "message": "Время ожидания ответа истекло." },
+  "probeAuthFailed": { "message": "Сервер отклонил данные для входа." },
+  "probeProtocol": { "message": "Ошибка протокола прокси." },
+  "probeUdp": { "message": "Это подключение не поддерживает UDP." },
+  "probeSsClosed": { "message": "Сервер Shadowsocks закрыл соединение до ответа." },
   "probeFailed": {
     "message": "Не удалось открыть ipify через прокси."
   },
@@ -643,15 +753,21 @@
     "message": "Не удалось запустить временное ядро для проверки."
   },
   "adapterLabel": { "message": "Сетевой адаптер" },
+  "adapterInherit": { "message": "Использовать общий адаптер" },
+  "defaultAdapterLabel": { "message": "Сетевой адаптер по умолчанию" },
+  "adapterAutomatic": { "message": "Авто" },
+  "defaultAdapterHint": { "message": "В режиме «Авто» MagicProxy выбирает активный Ethernet. Если его нет, а также для QUIC, WireGuard и ShadowTLS, используется системный маршрут. В каждом профиле можно выбрать свой адаптер." },
+  "saveDefaultAdapter": { "message": "Сохранить адаптер" },
+  "defaultAdapterSaved": { "message": "Адаптер по умолчанию сохранён." },
   "adapterSystem": { "message": "Системный маршрут" },
   "adapterSaved": {
     "message": "$name$ (сохранён)",
     "placeholders": { "name": { "content": "$1" } }
   },
-  "adapterHint": { "message": "Адаптер для соединения с сервером этого профиля." },
+  "adapterHint": { "message": "Адаптер для соединения с сервером этого профиля. Для QUIC, WireGuard и ShadowTLS выбери системный маршрут." },
   "adapterListFailed": { "message": "Не удалось получить список адаптеров. Проверь версию фонового компонента." },
   "adapterUnavailable": { "message": "Выбранный сетевой адаптер недоступен." },
-  "adapterUnsupported": { "message": "Обнови фоновый компонент MagicProxy для выбора адаптера." },
+  "adapterUnsupported": { "message": "Это подключение требует системного маршрута." },
   "probeUnsupported": {
     "message": "Для сетевой проверки обнови фоновый компонент MagicProxy."
   },
@@ -659,7 +775,7 @@
     "message": "Заверши активное подключение WireGuard перед проверкой другого WireGuard-профиля."
   },
   "dataConnectionCheck": {
-    "message": "<strong>Проверка связи.</strong> Локальный компонент отправляет HTTPS-запрос к api64.ipify.org через проверяемый прокси. Сервис видит выходной IP и параметры запроса. Результаты хранятся в памяти расширения."
+    "message": "<strong>Проверка связи.</strong> Сервис api64.ipify.org видит выходной IP и параметры запроса. При проверке окружения сервис ipwho.is также получает выходной IP для оценки часового пояса."
   },
   "updInstalledVersion": {
     "message": "Установлено $VERSION$.",
@@ -685,5 +801,286 @@
   },
   "updLegacyComponent": {
     "message": "Для установки обновления нужен новый фоновый компонент."
-  }
+  },
+  "environmentTitle": {
+    "message": "Проверка окружения"
+  },
+  "environmentOpen": {
+    "message": "Открыть проверку IP, времени и WebRTC"
+  },
+  "environmentIp": {
+    "message": "Выходной IP подключения"
+  },
+  "environmentIpHint": {
+    "message": "MagicProxy проверяет активное подключение запросом к ipify через локальное ядро. Правила браузера могут отправлять отдельные сайты другим маршрутом."
+  },
+  "environmentBrowserIp": {
+    "message": "Посмотреть IP вкладки на ipify"
+  },
+  "environmentClock": {
+    "message": "Время на странице настроек"
+  },
+  "environmentExpected": {
+    "message": "Ожидаемый часовой пояс (по желанию)"
+  },
+  "environmentExternalClock": {
+    "message": "Сверить на BrowserLeaks → Date/Time → System Time"
+  },
+  "environmentRtcHint": {
+    "message": "Локальная проба ICE выполняется без STUN и TURN. Она показывает только кандидаты, доступные этой странице."
+  },
+  "environmentExternalRtc": {
+    "message": "Проверить публичный WebRTC IP на BrowserLeaks"
+  },
+  "environmentRun": {
+    "message": "Проверить окружение"
+  },
+  "environmentZoneMatch": {
+    "message": "Пояс страницы настроек совпадает с выбранным."
+  },
+  "environmentZoneMismatch": {
+    "message": "Пояс страницы настроек отличается от выбранного."
+  },
+  "environmentIpResult": {
+    "message": "$FIRST$: $SECOND$ · $THIRD$ мс",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "second": {
+        "content": "$2"
+      },
+      "third": {
+        "content": "$3"
+      }
+    }
+  },
+  "environmentInactive": {
+    "message": "Включи MagicProxy в этом профиле браузера и повтори проверку."
+  },
+  "environmentUnavailable": {
+    "message": "Не удалось выполнить проверку."
+  },
+  "environmentRtcPolicy": {
+    "message": "Политика Chromium: $FIRST$ ($SECOND$)",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      },
+      "second": {
+        "content": "$2"
+      }
+    }
+  },
+  "environmentRtcCandidates": {
+    "message": "Локальные кандидаты ICE: $FIRST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentRtcTimeout": {
+    "message": "Сбор ICE не завершился. Полученные типы: $FIRST$",
+    "placeholders": {
+      "first": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentRtcNone": {
+    "message": "нет"
+  },
+  "environmentGeoTitle": {
+    "message": "Время по выходному IP"
+  },
+  "environmentGeoHint": {
+    "message": "При проверке выходной IP отправляется в ipwho.is через активный прокси для оценки часового пояса."
+  },
+  "environmentGeoResult": {
+    "message": "Предполагаемый пояс по IP: $ZONE$",
+    "placeholders": {
+      "zone": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentGeoFailed": {
+    "message": "Не удалось определить пояс по IP. Можно выбрать его вручную."
+  },
+  "environmentUseGeo": {
+    "message": "Выбрать пояс по IP"
+  },
+  "environmentZoneNone": {
+    "message": "Выбери часовой пояс"
+  },
+  "environmentApplyHint": {
+    "message": "Выбор меняет расчёт времени. Для применения к сайтам открой «Тест смены пояса в Chrome» ниже."
+  },
+  "environmentExpectedTime": {
+    "message": "Время в выбранном поясе: $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "environmentTrialTitle": {
+    "message": "Тест смены пояса в Chrome"
+  },
+  "environmentTrialHint": {
+    "message": "В Chrome 144 или новее включи удалённую отладку в chrome://inspect/#remote-debugging. При запуске теста Chrome попросит подтвердить подключение."
+  },
+  "environmentTrialPath": {
+    "message": "Папка данных Chrome"
+  },
+  "environmentTrialStart": {
+    "message": "Применить выбранный пояс"
+  },
+  "environmentTrialStop": {
+    "message": "Вернуть системный пояс"
+  },
+  "environmentTrialBusy": {
+    "message": "Проверка пояса уже запущена или подключение изменилось."
+  },
+  "environmentTrialWaiting": {
+    "message": "Ожидаю разрешения в Chrome…"
+  },
+  "environmentTrialApplied": {
+    "message": "Chrome подтвердил пояс тестовой вкладки $ZONE$, смещение UTC $OFFSET$ мин.",
+    "placeholders": {
+      "zone": {
+        "content": "$1"
+      },
+      "offset": {
+        "content": "$2"
+      }
+    }
+  },
+  "environmentTrialProfile": {
+    "message": "Применять к обычным вкладкам текущего профиля"
+  },
+  "environmentTrialProfileHint": {
+    "message": "Новая вкладка может прочитать системный пояс до подключения MagicProxy."
+  },
+  "environmentTrialProfileApplied": {
+    "message": "В текущем профиле запущена смена пояса. Тестовая вкладка подтвердила $ZONE$, UTC $OFFSET$ мин.",
+    "placeholders": {
+      "zone": {
+        "content": "$1"
+      },
+      "offset": {
+        "content": "$2"
+      }
+    }
+  },
+  "environmentTrialEarly": {
+    "message": "Применять пояс до первого скрипта"
+  },
+  "environmentTrialEarlyHint": {
+    "message": "Пояс применяется уже на стандартной странице «Новая вкладка». Chrome кратко приостанавливает новые вкладки и фоновые сценарии. В других профилях MagicProxy сразу возобновляет их работу с прежним поясом."
+  },
+  "environmentTrialInterrupted": {
+    "message": "Chrome прервал тест или не ответил вовремя. MagicProxy отключил подстройку пояса."
+  },
+  "environmentTrialStatusUnknown": {
+    "message": "Не удалось подтвердить, действует ли подстройка пояса. Статус проверяется повторно."
+  },
+  "environmentTrialCustomPath": {
+    "message": "Нестандартная папка данных Chrome"
+  },
+  "environmentTrialCustomPathHint": {
+    "message": "В chrome://version посмотри путь к профилю и убери последнюю папку, например Default."
+  },
+  "environmentTrialEndpointUnavailable": {
+    "message": "MagicProxy не нашёл DevTools Chrome. Проверь, что отладка включена, а для нестандартной установки указан путь к папке данных."
+  },
+  "environmentTrialHostUpdate": {
+    "message": "Чтобы применить часовой пояс, обнови MagicProxy для Windows через установщик."
+  },
+  "environmentTrialDenied": {
+    "message": "Chrome отклонил подключение. Запусти тест снова и нажми «Разрешить» в диалоге Chrome."
+  },
+  "environmentTrialApprovalTimeout": {
+    "message": "Chrome не завершил подключение вовремя. Запусти тест снова и подтверди подключение в Chrome."
+  },
+  "diagnostics": { "message": "Диагностика" },
+  "connections": { "message": "Подключения" },
+  "advanced": { "message": "Дополнительно" },
+  "about": { "message": "О программе" },
+  "appearance": { "message": "Внешний вид" },
+  "close": { "message": "Закрыть" },
+  "searchProfiles": { "message": "Найти профиль, сервер или протокол" },
+  "exportProfiles": { "message": "Экспорт" },
+  "selected": { "message": "Выбран" },
+  "shortTest": { "message": "Тест" },
+  "noResults": { "message": "Ничего не найдено. Измени запрос." },
+  "selectionHelp": { "message": "Нажми на название, чтобы выбрать профиль. При включённом прокси соединение перезапустится." },
+  "confirmExport": { "message": "Файл JSON содержит пароли и ключи. Храни его в надёжном месте. Скачать файл?" },
+  "selectProfile": { "message": "Выбери профиль" },
+  "routeGeneral": { "message": "Общие правила" },
+  "routeAuto": { "message": "По общим правилам" },
+  "autoRule": { "message": "Правило · Авто" },
+  "savedRule": { "message": "Правило ·" },
+  "rulePriority": { "message": "Правило сайта важнее общих списков и действует только для указанного адреса." },
+  "ruleWhileOff": { "message": "Правило начнёт действовать при включении прокси." },
+  "removedReload": { "message": "Правило удалено. Обнови страницу." },
+  "domainHelp": { "message": "По одному домену в строке. Общие правила действуют и для поддоменов. Отдельные правила сайтов имеют приоритет." },
+  "releasePage": { "message": "Страница выпуска" },
+  "subscriptionHint": { "message": "При импорте HTTPS-подписки расширение попросит доступ к сайту подписки. Сайт получит запрос по этой ссылке. Адрес подписки не сохраняется." },
+  "addConnection": { "message": "Добавить подключение" },
+  "proxyIp": { "message": "IP прокси" },
+  "checkIp": { "message": "Проверить IP снова" },
+  "noMeter": { "message": "Компонент не передаёт счётчики трафика" },
+  "msUnit": { "message": "мс" },
+  "unreachable": { "message": "Нет ответа" },
+  "hostMissing": { "message": "Нужен компонент" },
+  "hostMissingHint": { "message": "Установи компонент MagicProxy для Windows и вернись сюда." },
+  "hostLost": { "message": "Связь потеряна" },
+  "hostLostHint": { "message": "Компонент Windows не отвечает. Проверь, запущен ли он." },
+  "coreBlocked": { "message": "Ядро недоступно" },
+  "coreBlockedHint": { "message": "Компонент найден, но ядро не запускается. Проверь установку." },
+  "setupHelp": { "message": "Инструкция" },
+  "retryNow": { "message": "Повторить" },
+  "restoring": { "message": "Восстанавливаю…" },
+  "switching": { "message": "Меняю профиль…" },
+  "checkWarning": { "message": "Проверка не удалась" },
+  "combinedWarning": { "message": "Не удалось проверить IP. Другое расширение управляет WebRTC. Сайт может увидеть твой реальный IP." },
+  "invalidJson": { "message": "Ошибка JSON. Проверь кавычки и скобки." },
+  "invalidImportJson": { "message": "Некорректный JSON. Проверь структуру и поля профилей." },
+  "unknownScheme": { "message": "неизвестный формат ссылки" },
+  "nestedSubscription": { "message": "вставь подписку отдельно" },
+  "malformedLink": { "message": "проверь адрес и параметры сервера" },
+  "ssPlugin": { "message": "плагины Shadowsocks в ссылках не поддерживаются" },
+  "linkHelp": { "message": "Ссылку выдаёт провайдер прокси или администратор сервера. Для подключения нужен собственный сервер или подписка." },
+  "formats": { "message": "Поддерживаемые форматы" },
+  "formatList": { "message": "VLESS, VMess, Trojan, Shadowsocks, Hysteria, Hysteria2, TUIC, AnyTLS, SSH, SOCKS, HTTP(S), списки ссылок, Base64 и экспортированный JSON." },
+  "componentReady": { "message": "Компонент Windows готов" },
+  "firstConnection": { "message": "Добавь подключение" },
+  "getStarted": { "message": "Вставь ссылку на сервер или подписку. После импорта открой расширение и включи прокси." },
+  "manual": { "message": "Создать вручную" },
+  "pin": { "message": "Как закрепить расширение" },
+  "pinHelp": { "message": "Открой меню расширений справа от адресной строки и нажми на булавку рядом с MagicProxy." },
+  "formMode": { "message": "Обычный" },
+  "profileName": { "message": "Имя профиля" },
+  "replaceTemplate": { "message": "Заменить параметры профиля шаблоном? Название и адаптер сохранятся." },
+  "discardChanges": { "message": "Закрыть без сохранения? Изменения будут потеряны." },
+  "field_server": { "message": "Сервер" },
+  "field_port": { "message": "Порт" },
+  "field_uuid": { "message": "UUID" },
+  "field_password": { "message": "Пароль" },
+  "field_username": { "message": "Пользователь" },
+  "field_privateKey": { "message": "Закрытый ключ" },
+  "field_hostKey": { "message": "Ключ хоста" },
+  "field_method": { "message": "Метод шифрования" },
+  "field_socksVersion": { "message": "Версия SOCKS" },
+  "field_hysteria1_authStr": { "message": "Строка авторизации" },
+  "field_wireguard_privateKey": { "message": "Закрытый ключ" },
+  "field_wireguard_peerPublicKey": { "message": "Открытый ключ сервера" },
+  "field_wireguard_localAddress": { "message": "Локальные адреса через запятую" },
+  "field_shadowtls_password": { "message": "Пароль ShadowTLS" },
+  "field_tls_serverName": { "message": "Имя сервера TLS" },
+  "field_tls_reality_publicKey": { "message": "Открытый ключ Reality" },
+  "field_tls_reality_shortId": { "message": "Короткий ID" },
+  "field_transport_path": { "message": "Путь WebSocket" }
 }

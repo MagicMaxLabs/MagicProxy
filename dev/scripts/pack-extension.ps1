@@ -5,7 +5,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $taskRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-if (-not $OutputPath) { $OutputPath = Join-Path $taskRoot 'dev/builds/extension/MagicProxy-extension-store.zip' }
+if (-not $Version) { $Version = (Get-Content -Raw (Join-Path $taskRoot 'extension/manifest.json') | ConvertFrom-Json).version }
+if (-not $OutputPath) { $OutputPath = Join-Path $taskRoot "dev/builds/extension/MagicProxy-Chrome-Web-Store-$Version.zip" }
 if ([IO.Path]::GetExtension($OutputPath) -ne '.zip') { throw 'Package output must be a ZIP file' }
 $taskSource = Join-Path $taskRoot 'extension'
 $taskFiles = Get-Content -LiteralPath (Join-Path $taskRoot 'dev/tests/extension-files.json') -Raw -Encoding UTF8 | ConvertFrom-Json

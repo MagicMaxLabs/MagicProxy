@@ -1,5 +1,5 @@
-<!DOCTYPE html>
-<html lang="ru">
+<!doctype html>
+<html lang="ru" data-magic-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -11,154 +11,272 @@
     <title>MagicProxy</title>
   </head>
   <body>
-    <header class="page-header"><h1 class="product-heading"><img class="brand-wordmark brand-dark" src="../../assets/brand/magicproxy-dark.svg" alt="MagicProxy" width="160" height="41" /><img class="brand-wordmark brand-light" src="../../assets/brand/magicproxy-light.svg" alt="MagicProxy" width="160" height="41" /></h1><div class="theme-control"><label for="themeSelect" data-i18n="themeLabel">Тема</label><select id="themeSelect"><option value="system" data-i18n="themeSystem">Системная</option><option value="light" data-i18n="themeLight">Светлая</option><option value="dark" data-i18n="themeDark">Тёмная</option></select></div></header>
-
-    <section>
-      <h2 data-i18n="importTitle">Импорт</h2>
-      <p class="hint" data-i18n="importHint">
-        Вставьте одну или несколько ссылок (vless://, vmess://, trojan://, ss://,
-        hysteria2://, tuic://) — по одной на строку — или base64-подписку.
-      </p>
-      <label class="visually-hidden" for="importBox" data-i18n="importTitle">Импорт</label>
-      <textarea id="importBox" rows="4" placeholder="vless://…"></textarea>
-      <div class="actions">
-        <button id="importBtn" data-i18n="importBtn">Импортировать</button>
-        <span id="importResult" class="hint"></span>
+    <header class="pagehead row">
+      <div class="brand-wordmark">
+        <img
+          class="brand-dark"
+          src="../../assets/brand/magicproxy-dark.svg"
+          alt="MagicProxy"
+          width="160"
+          height="41"
+        /><img
+          class="brand-light"
+          src="../../assets/brand/magicproxy-light.svg"
+          alt="MagicProxy"
+          width="160"
+          height="41"
+        />
       </div>
-    </section>
-
-    <section>
-      <div class="profiles-heading">
-        <h2 data-i18n="profilesTitle">Профили</h2>
-        <button id="checkAllProfiles" type="button" class="secondary" disabled data-i18n="checkAllProfiles">Проверить все</button>
-      </div>
-      <p class="hint" data-i18n="connectionCheckHint">Проверка открывает api64.ipify.org через выбранный прокси.</p>
-      <label>
-        <input type="checkbox" id="autoConnectionCheck" aria-describedby="autoConnectionCheckHint" disabled>
-        <span data-i18n="autoConnectionCheckLabel">Проверять активное подключение автоматически</span>
-      </label>
-      <p class="hint" id="autoConnectionCheckHint" data-i18n="autoConnectionCheckHint"></p>
-      <p id="profileCheckProgress" class="hint" role="status"></p>
-      <div class="table-scroll"><table id="profileTable">
-        <thead>
-          <tr>
-            <th></th>
-            <th data-i18n="thName">Имя</th>
-            <th data-i18n="thType">Тип</th>
-            <th data-i18n="thServer">Сервер</th>
-            <th data-i18n="connectionCheckColumn">Связь</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="profileBody"></tbody>
-      </table></div>
-      <div class="actions">
-        <button id="addBtn" data-i18n="addBtn">+ Новый профиль (JSON)</button>
-        <button id="exportBtn" class="secondary" data-i18n="exportBtn">Экспорт профилей (JSON)</button>
-        <span id="exportResult" class="hint"></span>
-      </div>
-    </section>
-
-    <section>
-      <h2 data-i18n="routingTitle">Маршрутизация</h2>
-      <div class="row">
-        <label for="routingMode" data-i18n="routingModeLabel">Режим</label>
-        <select id="routingMode">
-          <option value="all" data-i18n="routingModeAll">Весь трафик через прокси</option>
-          <option value="rules" data-i18n="routingModeRules">По правилам (PAC)</option>
+      <span class="hint" data-i18n="popupSettings"></span>
+    </header>
+    <div id="layout">
+      <nav id="sections">
+        <button data-section="servers" data-icon="servers" data-i18n="connections"></button>
+        <button data-section="routes" data-icon="routes" data-i18n="routingTitle"></button>
+        <button data-section="diagnostics" data-icon="diagnostics" data-i18n="diagnostics"></button>
+        <button data-section="advanced" data-icon="advanced" data-i18n="advanced"></button>
+        <button data-section="about" data-icon="about" data-i18n="about"></button>
+        <select id="sectionSelect" data-i18n-title="popupSettings">
+          <option value="servers" data-i18n="connections"></option>
+          <option value="routes" data-i18n="routingTitle"></option>
+          <option value="diagnostics" data-i18n="diagnostics"></option>
+          <option value="advanced" data-i18n="advanced"></option>
+          <option value="about" data-i18n="about"></option>
         </select>
-      </div>
-      <div id="proxyOnlyFields">
-        <label for="proxyDomains" class="hint" data-i18n="proxyDomainsLabel">Через прокси только эти домены (по одному на строку; пусто = всё кроме direct-списка):</label>
-        <textarea id="proxyDomains" rows="3" placeholder="example.com&#10;*.youtube.com"></textarea>
-      </div>
-      <label for="directDomains" class="hint" data-i18n="directDomainsLabel">Всегда напрямую, в любом режиме (bypass):</label>
-      <textarea id="directDomains" rows="3" placeholder="*.ru&#10;localhost"></textarea>
-      <div class="actions">
-        <button id="saveRoutingBtn" data-i18n="saveRoutingBtn">Сохранить маршрутизацию</button>
-        <span id="routingResult" class="hint"></span>
-      </div>
-    </section>
+      </nav>
+      <main id="content">
+        <section class="pane stack" id="servers" aria-busy="true">
+          <div class="spread">
+            <h1 data-i18n="connections"></h1>
+            <div class="actions">
+              <button id="openImport" class="secondary" data-icon="import" data-i18n="importTitle"></button>
+              <button id="addBtn" class="primary" data-icon="plus" data-i18n="editorTitleNew"></button>
+            </div>
+          </div>
+          <div class="spread" id="tools">
+            <input
+              id="search"
+              type="search"
+              data-i18n-title="searchProfiles"
+              data-i18n-placeholder="searchProfiles"
+            />
+            <div class="actions">
+              <button
+                id="checkAllProfiles"
+                class="secondary"
+                data-icon="diagnostics"
+                disabled
+                data-i18n="checkAllProfiles"
+              ></button>
+              <button id="exportBtn" class="secondary" data-icon="export" data-i18n="exportProfiles"></button>
+            </div>
+          </div>
+          <p id="exportResult" class="hint" role="status"></p>
+          <p id="profileCheckProgress" class="hint" role="status"></p>
+          <div id="profileBody" class="box list" hidden></div>
+          <p id="profileHint" class="hint"></p>
+          <div class="box stack tight">
+            <label class="check">
+              <input
+                type="checkbox"
+                id="autoConnectionCheck"
+                aria-describedby="autoConnectionCheckHint"
+                disabled
+              />
+              <span data-i18n="autoConnectionCheckLabel"></span>
+            </label>
+            <p class="hint" id="autoConnectionCheckHint" data-i18n="autoConnectionCheckHint"></p>
+          </div>
+        </section>
 
-    <section>
-      <h2 data-i18n="updatesTitle">Обновления ядра</h2>
-      <p class="hint" data-i18n="updatesHint">Ядро sing-box отвечает за все протоколы. Держи его свежим.</p>
-      <div class="actions">
-        <button id="checkUpdateBtn" data-i18n="checkUpdateBtn">Проверить обновления</button>
-        <button id="updateCoreBtn" class="secondary" disabled data-i18n="updateCoreBtn">Обновить ядро</button>
-        <span id="updateResult" class="hint"></span>
-      </div>
-    </section>
+        <section class="pane stack" id="routes" hidden>
+          <h1 data-i18n="routingTitle"></h1>
+          <div class="box stack">
+            <h2 data-i18n="routeGeneral"></h2>
+            <label for="routingMode" data-i18n="routingModeLabel"></label>
+            <select id="routingMode">
+              <option value="all" data-i18n="routingModeAll">Весь трафик через прокси</option>
+              <option value="rules" data-i18n="routingModeRules">По правилам (PAC)</option>
+            </select>
+            <div class="stack tight" id="proxyOnlyFields">
+              <label for="proxyDomains" data-i18n="proxyDomainsLabel"></label>
+              <textarea
+                id="proxyDomains"
+                rows="3"
+                placeholder="example.com&#10;*.youtube.com"
+                disabled
+              ></textarea>
+            </div>
+            <label for="directDomains" data-i18n="directDomainsLabel"></label>
+            <textarea id="directDomains" rows="3" placeholder="*.ru&#10;localhost"></textarea>
+            <p class="hint" data-i18n="domainHelp"></p>
+            <div class="actions">
+              <button id="saveRoutingBtn" class="primary" data-i18n="editorSave" disabled></button>
+              <span id="routingResult" class="hint" role="status"></span>
+            </div>
+          </div>
+          <div class="box stack">
+            <h2 data-i18n="siteRoutesTitle"></h2>
+            <p class="hint" data-i18n="rulePriority"></p>
+            <p id="quickSiteRoutesEmpty" class="hint" data-i18n="siteRoutesEmpty"></p>
+            <ul id="quickSiteRoutes" hidden></ul>
+            <p id="siteRoutesResult" role="status"></p>
+          </div>
+        </section>
 
-    <!-- Раскрытие обращения с данными. Требуется правилами магазина с 1 августа
-         2026: описание в листинге его НЕ заменяет, раскрытие должно быть внутри
-         самого расширения. -->
-    <section>
-      <h2 data-i18n="dataTitle">Данные</h2>
-      <p class="hint" data-i18n-html="dataStored">
-        <strong>Хранится в этом профиле браузера.</strong> Профили серверов вместе с
-        данными для подключения — UUID, пароли, ключи, — правила маршрутизации и
-        состояние переключателя. Всё лежит в локальном хранилище расширения, не
-        синхронизируется и никуда не отправляется: серверов у проекта нет.
-      </p>
-      <p class="hint" data-i18n-html="dataPassed">
-        <strong>Передаётся фоновому компоненту</strong> на вашем же компьютере:
-        команды «запустить» и «остановить», конфигурация выбранного сервера и ответы
-        о состоянии. История посещений, адреса страниц и их содержимое ему не
-        передаются никогда.
-      </p>
-      <p class="hint" data-i18n-html="dataNever">
-        <strong>Не собирается вовсе:</strong> аккаунтов нет, телеметрии нет,
-        аналитики нет. Расширение не запрашивает доступ к сайтам и ничего не внедряет
-        в страницы.
-      </p>
-      <p class="hint" data-i18n-html="dataConnectionCheck"></p>
-      <p class="hint">
-        <span data-i18n="dataMoreLead">Подробнее — </span><a id="privacyLink" href="#" data-i18n="dataMorePrivacy">политика приватности</a><span data-i18n="dataMoreAnd"> и </span><a id="securityLink" href="#" data-i18n="dataMoreSecurity">модель угроз</a>.
-      </p>
-    </section>
+        <section class="pane stack" id="diagnostics" hidden>
+          <div id="diagnosticContent" class="stack"></div>
+          <details class="box" id="diagnosticLogs">
+            <summary data-i18n="diagnosticLogs"></summary>
+            <pre id="diagnosticLogEntries" class="log" tabindex="0" role="status"></pre>
+          </details>
+        </section>
 
-<footer class="page-footer"><div class="brand-attribution"><span>by</span><img class="brand-dark" src="../../assets/brand/magicmax-dark.svg" alt="MagicMax" width="80" height="24" /><img class="brand-light" src="../../assets/brand/magicmax-light.svg" alt="MagicMax" width="80" height="24" /></div></footer>
+        <section class="pane stack" id="advanced" hidden>
+          <h1 data-i18n="advanced"></h1>
+          <div class="box stack">
+            <h2 id="defaultAdapterLabel" data-i18n="defaultAdapterLabel"></h2>
+            <select
+              id="defaultAdapter"
+              aria-labelledby="defaultAdapterLabel"
+              aria-describedby="defaultAdapterHint"
+              disabled
+            ></select>
+            <p id="defaultAdapterHint" class="hint" data-i18n="defaultAdapterHint"></p>
+            <div class="actions adapter-actions">
+              <button id="saveDefaultAdapter" class="primary" disabled data-i18n="editorSave"></button>
+              <button id="reloadAdapters" class="secondary" data-i18n="reloadAdapters"></button>
+            </div>
+            <p id="defaultAdapterResult" class="hint" role="status"></p>
+            <p id="adapterVersionWarning" class="hint bad" role="status" hidden></p>
+          </div>
+          <div class="box stack">
+            <h2 data-i18n="appearance"></h2>
+            <div class="theme-control">
+              <label for="themeSelect" data-i18n="themeLabel">Тема</label
+              ><select id="themeSelect">
+                <option value="system" data-i18n="themeSystem">Системная</option>
+                <option value="light" data-i18n="themeLight">Светлая</option>
+                <option value="dark" selected data-i18n="themeDark">Тёмная</option>
+              </select>
+            </div>
+          </div>
+        </section>
 
-    <!-- JSON editor modal -->
-    <div id="editorOverlay" class="overlay hidden">
-      <div class="modal">
-        <h3 id="editorTitle">Профиль</h3>
-        <div class="row">
-          <label for="editorType" data-i18n="editorTemplateLabel">Шаблон</label>
-          <select id="editorType">
-            <option value="" data-i18n="editorTemplatePlaceholder">— вставить шаблон типа —</option>
-            <option value="vless">VLESS + Reality</option>
-            <option value="vless-ws">VLESS + WS + TLS</option>
-            <option value="vmess">VMess</option>
-            <option value="trojan">Trojan</option>
-            <option value="shadowsocks">Shadowsocks</option>
-            <option value="shadowtls">Shadowsocks + ShadowTLS</option>
-            <option value="hysteria2">Hysteria2</option>
-            <option value="hysteria">Hysteria v1</option>
-            <option value="tuic">TUIC</option>
-            <option value="anytls">AnyTLS</option>
-            <option value="wireguard">WireGuard</option>
-            <option value="ssh">SSH</option>
-            <option value="socks">SOCKS5 / SOCKS4</option>
-            <option value="http" data-i18n="optHttpProxy">HTTP / HTTPS прокси</option>
-          </select>
-        </div>
-        <div class="row">
-          <label for="editorAdapter" data-i18n="adapterLabel">Сетевой адаптер</label>
-          <select id="editorAdapter" aria-describedby="editorAdapterHint"></select>
-        </div>
-        <p id="editorAdapterHint" class="hint" role="status"></p>
-        <textarea id="editorJson" rows="18" spellcheck="false"></textarea>
-        <div class="actions">
-          <button id="editorTest" data-i18n="editorTest">Проверить конфиг</button>
-          <button id="editorSave" data-i18n="editorSave">Сохранить</button>
-          <button id="editorCancel" class="secondary" data-i18n="editorCancel">Отмена</button>
-          <span id="editorResult" class="hint"></span>
-        </div>
-      </div>
+        <section class="pane stack" id="about" hidden>
+          <h1 data-i18n="about"></h1>
+          <div class="box stack">
+            <h2 id="version"></h2>
+            <p id="hostVersion" class="hint"></p>
+            <p data-i18n="errCorePolicyPending"></p>
+            <div><button id="releases" class="secondary" data-i18n="releasePage"></button></div>
+          </div>
+          <div class="box stack">
+            <h2 data-i18n="dataTitle"></h2>
+            <p data-i18n-html="dataStored"></p>
+            <p data-i18n-html="dataPassed"></p>
+            <p data-i18n-html="dataNever"></p>
+            <p data-i18n-html="dataConnectionCheck"></p>
+            <p data-i18n="subscriptionHint"></p>
+            <p class="hint">
+              <span data-i18n="dataMoreLead">Подробнее — </span
+              ><a id="privacyLink" href="#" data-i18n="dataMorePrivacy">политика приватности</a
+              ><span data-i18n="dataMoreAnd"> и </span
+              ><a id="securityLink" href="#" data-i18n="dataMoreSecurity">модель угроз</a>.
+            </p>
+          </div>
+        </section>
+      </main>
     </div>
+    <footer class="page-footer">
+      <div class="brand-attribution">
+        <span>by</span
+        ><img
+          class="brand-dark"
+          src="../../assets/brand/magicmax-dark.svg"
+          alt="MagicMax"
+          width="80"
+          height="24"
+        /><img
+          class="brand-light"
+          src="../../assets/brand/magicmax-light.svg"
+          alt="MagicMax"
+          width="80"
+          height="24"
+        />
+      </div>
+    </footer>
 
+    <dialog id="importDialog" aria-labelledby="importTitle">
+      <div class="spread">
+        <h2 id="importTitle" data-i18n="importTitle"></h2>
+        <button id="closeImport" class="icon" data-icon="close" data-i18n-title="close"></button>
+      </div>
+      <label for="importBox" data-i18n="importHint"></label>
+      <textarea id="importBox" rows="4" autofocus spellcheck="false" placeholder="vless://…"></textarea>
+      <details id="linkHelp">
+        <summary data-i18n="obNoLinkSummary"></summary>
+        <p data-i18n="linkHelp"></p>
+      </details>
+      <p class="hint" data-i18n="subscriptionHint"></p>
+      <details>
+        <summary data-i18n="formats"></summary>
+        <p class="hint" data-i18n="formatList"></p>
+      </details>
+      <p id="importResult" class="hint" role="status"></p>
+      <div><button id="importBtn" class="primary" data-i18n="importBtn"></button></div>
+    </dialog>
+
+    <dialog id="editorOverlay" aria-labelledby="editorTitle">
+      <div class="spread">
+        <h2 id="editorTitle"></h2>
+        <button id="editorClose" class="icon" data-icon="close" data-i18n-title="close"></button>
+      </div>
+      <div class="switch">
+        <button id="formMode" data-i18n="formMode"></button>
+        <button id="jsonMode">JSON</button>
+      </div>
+      <div class="editor-fields stack">
+        <div id="formFields" class="two">
+          <label
+            ><span data-i18n="profileName"></span><input id="editorName" autofocus autocomplete="off"
+          /></label>
+          <label
+            ><span data-i18n="editorTemplateLabel"></span>
+            <select id="editorType">
+              <option value="vless">VLESS + Reality</option>
+              <option value="vless-ws">VLESS + WS + TLS</option>
+              <option value="vmess">VMess</option>
+              <option value="trojan">Trojan</option>
+              <option value="shadowsocks">Shadowsocks</option>
+              <option value="shadowtls">Shadowsocks + ShadowTLS</option>
+              <option value="hysteria2">Hysteria2</option>
+              <option value="hysteria">Hysteria v1</option>
+              <option value="tuic">TUIC</option>
+              <option value="anytls">AnyTLS</option>
+              <option value="wireguard">WireGuard</option>
+              <option value="ssh">SSH</option>
+              <option value="socks">SOCKS5 / SOCKS4</option>
+              <option value="http" data-i18n="optHttpProxy">HTTP / HTTPS прокси</option>
+            </select>
+          </label>
+        </div>
+        <label id="jsonFields" hidden
+          >JSON<textarea id="editorJson" rows="15" spellcheck="false"></textarea>
+        </label>
+        <div class="stack tight" id="adapterFields">
+          <label for="editorAdapter" data-i18n="adapterLabel"></label>
+          <select id="editorAdapter" aria-describedby="editorAdapterHint"></select>
+          <small id="editorAdapterHint"></small>
+        </div>
+        <p id="editorResult" role="status"></p>
+      </div>
+      <div class="actions">
+        <button class="secondary" id="editorTest" data-i18n="checkOneProfile"></button>
+        <button class="primary" id="editorSave" data-i18n="editorSave"></button>
+        <button class="text" id="editorCancel" data-i18n="editorCancel"></button>
+      </div>
+    </dialog>
     <script type="module" src="options.js"></script>
   </body>
 </html>

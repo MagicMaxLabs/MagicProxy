@@ -5,6 +5,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.1]
+
+**Upgrading from 0.3.x or earlier?** MagicProxy 0.4.x is incompatible with older components. Update both the Windows companion and the browser extension to 0.4.1.
+
+- **Time zone settings** are new in the 0.4 series. In Diagnostics, select a time zone manually or let MagicProxy suggest one based on the proxy exit IP. Applying it to websites in Chrome is experimental and requires your approval.
+- The Windows installer opens the matching GitHub release. The extension has a separate ZIP with the same public ID.
+- Automatic adapter selection prefers an active physical Ethernet interface for supported connections. Explicit settings still take precedence.
+- Background IP checks are on by default while connected. An existing opt-out is preserved.
+
+## [0.4.0]
+
+### Added
+
+- Import an HTTPS subscription once with optional access to the selected host.
+- Choose a default network adapter or override it for one connection.
+- Set a routing rule for the current site from the popup.
+- Inspect the exit IP, transfer rates and session totals. Check the browser time zone and WebRTC settings in Diagnostics.
+- Try a different time zone in a supported test browser with explicit local debugging approval.
+
+### Changed
+
+- Windows now ships MagicCore 0.1.1. The host verifies the exact executable before use. Update and roll back the host and core together.
+- The popup keeps a fixed layout in both themes. Theme selection lives in Settings.
+- Windows release filenames include the version. Older download buttons may require opening the Releases page manually.
+
+### Fixed
+
+- Slow Chrome targets get up to three seconds to apply the time zone. If the session times out, the popup links to diagnostics to retry and verify the time zone.
+- Profile editor actions no longer cover focused fields. Connection checks keep space for results, and narrow layouts handle larger labels and IPv6 addresses.
+- A failed configuration check leaves the previous core running.
+- Adapter validation and connection checks distinguish unsupported settings from an unreachable server.
+
 ## [0.3.0]
 
 ### Changed

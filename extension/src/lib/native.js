@@ -157,8 +157,19 @@ export const native = {
   start: (payload) => requestWithAdapter("start", payload, 30000),
   stop: () => request("stop", {}, 30000),
   status: () => request("status"),
-  test: (profile) => requestWithAdapter("test", { profile }, 30000),
+  browserClockStart: (payload) => request("browserClockStart", payload, 120000),
+  browserClockStop: () => port ? request("browserClockStop", {}, 8000, port) : Promise.resolve(),
+  browserClockStatus: () => port ? request("browserClockStatus", {}, 5000, port) : Promise.resolve({ active: false }),
+  test: (profile, routing) => {
+    const payload = { profile };
+    if (routing) {
+      const { final, rules, remoteDns } = routing;
+      payload.routing = { final, rules, remoteDns };
+    }
+    return requestWithAdapter("test", payload, 30000);
+  },
   checkConnection: (profile, activeOnly) => requestWithAdapter("checkConnection", { profile, activeOnly }, 35000),
+  checkEnvironment: (profile) => requestWithAdapter("checkConnection", { profile, activeOnly: true, timeZone: true }, 35000),
   checkUpdate: () => request("checkUpdate", {}, 45000),
   updateCore: async (prepare) => {
     const session = connect();

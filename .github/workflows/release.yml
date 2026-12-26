@@ -1,114 +1,117 @@
-name: Release
-
-# Push a tag like v0.1.0 to build the host, bundle sing-box, compile the
-# installer, and publish everything to GitHub Releases.
+name: Verify Windows release
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main, 'ci/windows-*']
+  workflow_dispatch:
+    inputs:
+      create_draft:
+        description: Create a draft for the existing v0.4.1 tag after verification
+        required: true
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-  # Required by actions/attest-build-provenance to sign via Sigstore.
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
-  build-windows:
+  verify:
     runs-on: windows-latest
-    # Third-party actions are pinned to commit SHAs, not floating tags: a moved
-    # tag in a compromised action repo must not be able to change what builds
-    # our releases. The comment keeps the human-readable version.
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: "1.26.11"
-          # The host has no third-party dependencies, so there is no go.sum and
-          # nothing to cache. Without this, every run logs a "cache failed" warning.
+          go-version: "1.26.12"
           cache: false
 
-      # Everything downstream stamps this version, so it is derived once, here.
-      - name: Require approved core distribution
-        shell: pwsh
-        run: |
-          python dev/tests/policy_check.py --require-approved
-          if ($LASTEXITCODE -ne 0) { throw 'Core distribution acceptance is incomplete' }
-
-      - name: Derive version from tag
-        id: ver
+      - name: Build with the approved Windows runtime
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          CORE_URL: https://github.com/MagicMaxLabs/MagicCore/releases/download/v0.1.1/MagicCore-0.1.1-windows-amd64-mit.zip
+          DRAFT: ${{ inputs.create_draft }}
         run: |
-          $v = $env:RELEASE_TAG -replace '^v', ''
-          if ($v -notmatch '^\d+(\.\d+){1,3}$') { throw "Invalid release version: $v" }
-          Write-Host "Version: $v"
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-
-      - name: Build and verify the pinned Windows core
-        shell: pwsh
-        run: |
-          ./dev/scripts/build-core-candidate.ps1 -OutputDirectory dev/builds/core -IncludeSource
-          python dev/tests/policy_check.py --require-approved --bundle-dir dev/builds/core
-          if ($LASTEXITCODE -ne 0) { throw 'Core bundle policy check failed' }
-
-      - name: Assemble and verify Windows release files
-        shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
-        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:DRAFT -eq 'true' -and $env:GITHUB_REF -ne 'refs/tags/v0.4.1') { throw 'Select tag v0.4.1' }
+          $archive = Join-Path $env:RUNNER_TEMP 'MagicCore-0.1.1-windows-amd64-mit.zip'
+          Invoke-WebRequest -Uri $env:CORE_URL -OutFile $archive
           choco install innosetup --no-progress -y
-          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
-          ./dev/scripts/prepare-windows-candidate.ps1 -CoreDirectory dev/builds/core -InstallerCompiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' -OutputDirectory dev/builds/release -Version $env:RELEASE_VERSION
-
-      - name: Run release checks
+          python -B dev/scripts/release.py --core $archive --compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' --output dev/builds/release
+      - name: Validate the extracted pair
         shell: pwsh
-        env:
-          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          $env:MAGICPROXY_TEST_CORE_PATH = (Resolve-Path dev/builds/core/magicproxy-core.exe).Path
-          $hostExe = 'dev/builds/release/staging/app/bin/magicproxy-host.exe'
-          Push-Location app/src
-          try {
-            go vet ./...
-            if ($LASTEXITCODE -ne 0) { throw 'Go vet failed' }
-            go test -count=1 ./...
-            if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
-          } finally { Pop-Location }
-          ./dev/scripts/check-security.ps1 -CorePath $env:MAGICPROXY_TEST_CORE_PATH -HostPath $hostExe
-          node dev/tests/extension.test.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'Extension tests failed' }
-          node dev/tests/native-client.test.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'Native session regression failed' }
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:MAGICPROXY_TEST_CORE_PATH = (Resolve-Path dev/builds/release/extracted/magicproxy-core.exe).Path
+          $hostExe = (Resolve-Path dev/builds/release/extracted/magicproxy-host.exe).Path
           node dev/tests/static_check.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'Static checks failed' }
-          python dev/tests/native_acceptance.py --host $hostExe
-          if ($LASTEXITCODE -ne 0) { throw 'Native acceptance failed' }
-          ./dev/scripts/pack-extension.ps1 -Version $env:RELEASE_VERSION
-          python dev/tests/package_check.py dev/builds/extension/MagicProxy-extension-store.zip --version $env:RELEASE_VERSION
-          if ($LASTEXITCODE -ne 0) { throw 'Store package failed' }
+          node dev/tests/extension.test.mjs
+          node dev/tests/native-client.test.mjs
+          Push-Location app/src
+          go mod verify
+          go vet ./...
+          go test -count=1 ./...
+          Pop-Location
+          python -B dev/tests/native_acceptance.py --host $hostExe
+          ./dev/scripts/check-security.ps1 -CorePath $env:MAGICPROXY_TEST_CORE_PATH -HostPath $hostExe
+      - name: Save verified Windows files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MagicProxy-Windows-0.4.1
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dev/builds/release/github/MagicProxy-Setup-0.4.1.exe
+            dev/builds/release/github/MagicProxy-Extension-0.4.1.zip
+            dev/builds/release/github/MagicProxy-windows-amd64-0.4.1.zip
+            dev/builds/release/github/SHA256SUMS.txt
+      - name: Save the separate Chrome Web Store package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MagicProxy-Chrome-Web-Store-0.4.1
+          if-no-files-found: error
+          retention-days: 14
+          path: dev/builds/release/MagicProxy-Chrome-Web-Store-0.4.1.zip
 
-      # Cryptographic build provenance. On the Free plan this is available for
-      # PUBLIC repositories only, so it is skipped while the repo is private —
-      # otherwise the whole release job would fail on a test tag.
-      - name: Attest build provenance
+  draft:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.create_draft && github.ref == 'refs/tags/v0.4.1'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: MagicProxy-Windows-0.4.1
+          path: dev/builds/release/github
+      - name: Attest the draft files
         if: ${{ !github.event.repository.private }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
           subject-path: |
-            dev/builds/release/MagicProxy-Setup.exe
-            dev/builds/release/MagicProxy-windows-amd64.zip
-
-      - name: Publish release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
-        with:
-          files: |
-            dev/builds/release/MagicProxy-Setup.exe
-            dev/builds/release/MagicProxy-windows-amd64.zip
-            dev/builds/release/MagicProxy-Core-source.zip
-            dev/builds/release/SHA256SUMS.txt
-          generate_release_notes: true
-          body_path: .github/release-body.md
-          append_body: true
+            dev/builds/release/github/MagicProxy-Setup-0.4.1.exe
+            dev/builds/release/github/MagicProxy-Extension-0.4.1.zip
+            dev/builds/release/github/MagicProxy-windows-amd64-0.4.1.zip
+      - name: Create a new draft only
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $files = @(
+            'dev/builds/release/github/MagicProxy-Setup-0.4.1.exe'
+            'dev/builds/release/github/MagicProxy-Extension-0.4.1.zip'
+            'dev/builds/release/github/MagicProxy-windows-amd64-0.4.1.zip'
+            'dev/builds/release/github/SHA256SUMS.txt'
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release file: $file" }
+          }
+          gh release create v0.4.1 --verify-tag --draft --title "MagicProxy 0.4.1" --notes-file .github/release-body.md @files

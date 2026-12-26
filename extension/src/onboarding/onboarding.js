@@ -5,10 +5,10 @@
 // to download an installer they already have — sending them round a loop.
 
 import { DOWNLOAD_MIRRORS, RELEASES_URL } from "../common/constants.js";
-import { parseSubscription, looksLikeSubscriptionUrl } from "../lib/parse.js";
+import { readImport } from "../lib/subscription.js";
 import { importProfiles } from "../lib/profiles.js";
 import { t, localizeDom } from "../lib/i18n.js";
-import { humanError } from '../lib/errors.js';
+import { humanError, importErrorSummary } from "../lib/errors.js";
 
 const $ = (id) => document.getElementById(id);
 const STATES = ["checking", "ready", "missing", "coreBlocked"];
@@ -19,9 +19,7 @@ function show(which) {
 
 function send(cmd, extra = {}) {
   return new Promise((resolve) => {
-    chrome.runtime.sendMessage({ cmd, ...extra }, (r) =>
-      resolve(r || { ok: false, error: "no response" })
-    );
+    chrome.runtime.sendMessage({ cmd, ...extra }, (r) => resolve(r || { ok: false, error: "no response" }));
   });
 }
 
@@ -38,7 +36,7 @@ async function probe() {
     const sb = resp.data && resp.data.singbox;
     // Three failure spellings, not one: "unavailable" means the host could not
     // find the binary at all, while "unknown" means it found it but running
-    // `sing-box version` failed — the antivirus-quarantine case, where the file
+    // `MagicCore version` failed — the antivirus-quarantine case, where the file
     // exists on disk but cannot execute. Both must NOT read as ready.
     if (!sb || sb === "unavailable" || sb === "unknown") {
       return { state: "coreBlocked", data: resp.data };
@@ -108,7 +106,7 @@ function renderMirrors() {
     a.href = RELEASES_URL;
     a.target = "_blank";
     a.rel = "noopener";
-    a.textContent = RELEASES_URL;
+    a.textContent = t("releasePage");
     $("mirrors").replaceChildren(a);
     return;
   }
@@ -127,49 +125,45 @@ function renderMirrors() {
 
 // --- quick import from the ready screen ---------------------------------------
 $("quickImportBtn").addEventListener("click", async () => {
-  const text = $("quickImport").value.trim();
+  const input = $("quickImport");
+  const text = input.value;
   const msg = $("quickImportMsg");
-  if (!text) {
+  if (!text.trim()) {
     msg.textContent = t("obEmptyLink");
     msg.className = "hint";
     return;
   }
-  // A SUBSCRIPTION URL would otherwise be parsed as an "HTTP proxy" profile,
-  // activated, and reported as success — parse.js routes anything http(s):// to
-  // parseProxyUri. Providers hand out exactly this to new users.
-  //
-  // Discriminator is the PATH: a proxy URL is host:port with no path, while a
-  // subscription is a fetchable link like https://host/sub/<token>. Matching on
-  // "starts with https" alone would reject genuine HTTPS-proxy links.
-  if (looksLikeSubscriptionUrl(text)) {
-    const msg = $("quickImportMsg");
-    msg.textContent = t("obSubscriptionLink");
+  const button = $("quickImportBtn");
+  button.disabled = true;
+  msg.textContent = t("checking");
+  msg.className = "hint";
+  try {
+    const { profiles, errors } = await readImport(text);
+    if (!profiles.length) {
+      msg.textContent = t("obParseFailBare") + importErrorSummary(errors);
+      msg.className = "hint bad";
+      return;
+    }
+    // The worker selects the first imported profile if there is no selection.
+    const { added, skipped } = await importProfiles(profiles);
+    msg.textContent =
+      t("obAdded", [String(added.length)]) +
+      (skipped ? t("obAddedDup", [String(skipped)]) : "") +
+      t("obAddedTail") +
+      importErrorSummary(errors);
+    msg.className = errors.length ? "hint bad" : "hint ok";
+    if (!errors.length && input.value === text) input.value = "";
+  } catch (error) {
+    msg.textContent = humanError(error);
     msg.className = "hint bad";
-    return;
+  } finally {
+    button.disabled = false;
   }
-
-  const { profiles, errors } = parseSubscription(text);
-  if (!profiles.length) {
-    msg.textContent = errors.length
-      ? t("obParseFail", [errors[0].error])
-      : t("obParseFailBare");
-    msg.className = "hint bad";
-    return;
-  }
-  let added, skipped;
-  try { ({ added, skipped } = await importProfiles(profiles)); }
-  catch (e) { msg.textContent = humanError(e); msg.className = 'hint bad'; return; }
-  // Without an active profile the popup renders a table with nothing selected and
-  // a disabled button, which reads as "nothing happened".
-  // The worker selects the first profile only if there is no existing selection.
-  msg.textContent =
-    t("obAdded", [String(added.length)]) +
-    (skipped ? t("obAddedDup", [String(skipped)]) : "") +
-    t("obAddedTail");
-  msg.className = "hint ok";
-  $("quickImport").value = "";
 });
 
+$("manual").addEventListener("click", () =>
+  chrome.tabs.create({ url: chrome.runtime.getURL("src/options/options.html#new") }),
+);
 $("openOptions").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
 $("recheckCore").addEventListener("click", recheck);

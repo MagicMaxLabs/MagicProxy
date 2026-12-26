@@ -50,7 +50,7 @@
 <body>
 <h1>Privacy Policy — MagicProxy</h1>
 
-<p><strong>Last updated: 11 November 2026</strong></p>
+<p><strong>Last updated: 26 December 2026</strong></p>
 
 <h2>Short version</h2>
 
@@ -58,27 +58,36 @@
 
 <h2>What the software handles</h2>
 
-<p><strong>Network adapter selection.</strong> The Windows component provides the names of active physical adapters to the extension. If you choose an adapter, its name is stored locally in that profile and included in profile exports.</p>
+<p><strong>Network adapter selection.</strong> The Windows component provides the names of active physical adapters to the extension. Automatic mode prefers active physical Ethernet for supported connections. Your explicit adapter choice is stored in this browser profile’s extension settings. A choice for a specific connection is stored in that connection profile and included in its export.</p>
 
 <p><strong>Proxy server configuration that you enter.</strong> Server addresses, ports, UUIDs, passwords, pre-shared keys and similar values. This is authentication information. It is stored locally in your browser profile (<code>chrome.storage.local</code>), it is <strong>not</strong> synced to your Google account, and it is sent only to the MagicProxy background component running on the same computer, which needs it to configure the networking core.</p>
 
 <p><strong>Your on/off state, routing rules and runtime diagnostics.</strong> Stored locally in the same way, including the latest status/error and automatic recovery state.</p>
 
-<p><strong>Diagnostic log lines produced by the networking core.</strong> Kept in memory for display in the extension popup. Not written to disk by the extension, and not transmitted. The core uses the <code>warn</code> log level, which avoids routine per-connection history. Warnings and errors can still contain destination hostnames, IP addresses and connection details. The extension keeps at most 200 log entries in worker memory. Review logs and exported profiles before voluntarily sharing them with anyone.</p>
+<p><strong>Diagnostic log lines produced by the networking core.</strong> Kept in memory for display in the extension settings. Not written to disk by the extension, and not transmitted. The core uses the <code>warn</code> log level, which avoids routine per-connection history. Warnings and errors can still contain destination hostnames, IP addresses and connection details. The extension keeps at most 200 log entries in worker memory. Review logs and exported profiles before voluntarily sharing them with anyone.</p>
 
 <p><strong>A generated core configuration file.</strong> While the proxy runs, the background component writes a configuration file containing your server details to a temporary directory owned by that host process on your computer. Normal stopping/exiting removes the configuration; validation files are removed after the check. A forced crash can leave files behind. Later hosts remove old directories only when the owning process is no longer alive; uninstall does not wipe the shared temporary tree because another browser profile may still be using it.</p>
+
+<p>The host reports local transfer totals and elapsed time for the current core session. The popup calculates rates from consecutive samples. MagicProxy does not send these counters to the developers.</p>
 
 <h2>What is never collected</h2>
 
 <p>MagicProxy does not inspect page contents, cookies or form data, and does not automatically transmit browsing history, analytics or crash reports to its developers. Proxying necessarily processes destinations, and diagnostic error lines can include destination information as described above.</p>
 
-<p>The extension declares <strong>no host permissions</strong> and injects no scripts into web pages. Its permissions are limited to <code>proxy</code>, <code>privacy</code>, <code>storage</code>, <code>nativeMessaging</code> and <code>alarms</code>. The <code>privacy</code> permission is used for exactly one thing: while the proxy is on, the profile&#x27;s WebRTC policy is set to <code>disable_non_proxied_udp</code> so WebRTC cannot leak your real IP address around the tunnel; the policy is removed when the proxy is switched off. No data is read through this API.</p>
+<p>The extension declares <strong>no required host permissions</strong> or content scripts. For subscription import, it requests optional access only to the HTTPS host entered by the user. Chrome can retain that permission for future imports. Its required permissions are <code>activeTab</code>, <code>proxy</code>, <code>privacy</code>, <code>storage</code>, <code>nativeMessaging</code> and <code>alarms</code>. When you open the toolbar popup, it uses <code>activeTab</code> to read the current site’s hostname for quick routing rules. The popup stores only the hostname and chosen route when you add a rule, in local extension storage. It does not save the full URL or send it to the Windows component or the developers.</p>
+<p><strong>Subscription import.</strong> When you import an HTTPS subscription link, the extension sends a one-time request to that link. The website receives the link, which may contain a subscription token, and ordinary request metadata. The request omits cookies and referrer data. MagicProxy saves the imported profiles locally. It does not store the subscription URL or refresh it in the background.</p>
+<p>The extension changes the browser’s WebRTC policy through the <code>privacy</code> API. While the proxy is on it requests <code>disable_non_proxied_udp</code>. When the proxy is switched off it clears the setting it applied.</p>
+
+<p>The optional time-zone trial uses a local Chrome DevTools connection approved by the user in Chrome. The Windows component uses target metadata to locate the test tab and scope the time-zone setting. It reads the effective time zone and offset in the test tab before opening BrowserScan. BrowserScan receives ordinary page request metadata according to the browser’s routing settings.</p>
 
 <h2>Network connections the software makes by design</h2>
 
-<p>1. <strong>To the proxy server you configure.</strong> That server carries your traffic and sees    your IP address and your destinations. We have no relationship with it — choose a    server you trust. 2. <strong>To DNS resolvers.</strong> The operating system resolves the proxy server&#x27;s hostname    before the tunnel exists; a WireGuard peer hostname is also resolved during    configuration. Destination DNS handled by the core is configured to use the    resolver through the proxy (<code>1.1.1.1</code> by default, or the configured address).    Direct routing exceptions and traffic outside the selected browser profile    retain their ordinary DNS behaviour. 3. <strong>To GitHub and its release delivery hosts</strong>, when you open a download link for the companion application. These services see your IP and ordinary request metadata. The Windows installer and portable archive include the core. This release disables in-app core downloads and update checks. 4. <strong>To pages you open explicitly</strong>, such as the extension store, documentation    and support links. Their own privacy policies apply.</p>
+<p>1. <strong>To the proxy server you configure.</strong> That server carries your traffic and sees    your IP address and your destinations. We have no relationship with it — choose a    server you trust. 2. <strong>To DNS resolvers.</strong> The operating system resolves the proxy server name before connecting. VLESS and SOCKS5 forward destination hostnames to the proxy. The RemoteDNS setting applies only to WireGuard. Direct routes use ordinary DNS settings. 3. <strong>To GitHub and its release delivery hosts</strong>, when you open a download link for the companion application. These services see your IP and ordinary request metadata. The Windows installer and portable archive include the core. This release disables in-app core downloads and update checks. 4. <strong>To pages you open explicitly</strong>, such as the extension store, documentation    and support links. Their own privacy policies apply.</p>
 
-<p><strong>Connection checks.</strong> Manual checks and optional automatic checks of the running proxy make a fixed HTTPS request to <code>api64.ipify.org</code> through the proxy being checked. Automatic checks are off until you enable them in the profile settings. ipify sees the exit IP and ordinary request metadata. The extension keeps the exit IP, elapsed time and outcome in memory.</p>
+<p><strong>Connection checks.</strong> Manual checks and checks from the open popup make a fixed HTTPS request to <code>api64.ipify.org</code> through the proxy being checked. The popup asks for a fresh result for the active connection as needed. Background checks use the same service by default about every two minutes while connected. You can turn them off under Connections. ipify sees the exit IP and ordinary request metadata. The extension keeps the exit IP, elapsed time and outcome in memory.</p>
+
+<p><strong>Time-zone estimate.</strong> When you run the environment check, the Windows component sends the exit IP from ipify to <code>ipwho.is</code> through the same active proxy. ipwho.is receives the queried IP and ordinary request metadata. The estimate is displayed locally. Periodic connection checks use ipify only.</p>
+<p>The extension remembers locally whether to preselect the estimated zone on a manual check. Applying the zone is a separate action. An address pasted for comparison stays in the diagnostics page. Opening the IPv4 or IPv6 links contacts ipify using the browser’s routing rules.</p>
 
 <p>Technical update pauses keep the proxy setting and WebRTC restriction while ON; user OFF clears them. Browser policies or other extensions can prevent these settings from taking effect; the interface reports that limitation.</p>
 
@@ -96,6 +105,6 @@
 
 <h2>Contact</h2>
 
-<p><strong>magicmaxlabs@gmail.com</strong> · https://github.com/MagicMaxLabs/MagicProxy/issues</p>
+<p style="overflow-wrap: anywhere"><strong>magicmaxlabs@gmail.com</strong> · <a href="https://github.com/MagicMaxLabs/MagicProxy/issues">GitHub Issues</a></p>
 </body>
 </html>

@@ -1,108 +1,42 @@
-body {
-  min-height:100vh;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  padding:24px;
-  font-size:15px;
-  line-height:1.6;
+.card:has(#checking:not(.hidden)) .page-footer {
+  visibility: hidden;
 }
-
 .card {
-  width:600px;
-  max-width:100%;
+  max-width: 690px;
+  margin: auto;
+  padding: 28px 34px;
 }
-
-.state {
-  text-align:center;
-  background:var(--magic-surface);
-  border:1px solid var(--magic-logsDivider);
-  border-radius:8px;
-  padding:24px;
+.state.hidden {
+  display: none;
 }
-
-h2 {
-  font-size:20px;
-  line-height:1.35;
-  margin:6px 0 10px;
+.state .badge {
+  color: var(--error);
+  font-size: 24px;
 }
-
-.badge {
-  width:52px;
-  height:52px;
-  display:grid;
-  place-items:center;
-  border:1px solid currentColor;
-  border-radius:50%;
-  font-size:26px;
-  font-weight:500;
-  margin:0 auto 10px;
+.state .primary {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  border-radius: 7px;
+  font-weight: 500;
 }
-
-.badge--ok {
-  color:var(--magic-onState);
+.state details p {
+  margin-top: 10px;
 }
-
-.badge--warn {
-  color:var(--magic-error);
+.state progress {
+  width: 100%;
+  accent-color: var(--orange);
 }
-
-.actions {
-  justify-content:center;
+#statusLine {
+  margin-top: 12px;
 }
-
-ol,.steps {
-  text-align:left;
-  padding-left:20px;
-}
-
-.steps li {
-  margin:10px 0;
-}
-
-.key {
-  display:inline-block;
-  padding:0 5px;
-  border:1px solid var(--magic-border);
-  border-radius:4px;
-  background:var(--magic-note);
-  font-family:var(--font-mono);
-}
-
-details {
-  text-align:left;
-  margin-top:18px;
-}
-
-.centered {
-  text-align:center;
-}
-
-.spinner {
-  width:34px;
-  height:34px;
-  border:3px solid var(--magic-logsDivider);
-  border-top-color:var(--magic-text);
-  border-radius:50%;
-  margin:0 auto 12px;
-  animation:spin .8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform:rotate(360deg);
+@media (max-width: 740px) {
+  .card {
+    padding: 16px;
   }
-
 }
-
-@media(max-width:520px) {
-  body {
-    padding:12px;
-    align-items:flex-start;
+@media (max-width: 355px) {
+  .pagehead .brand-wordmark {
+    width: 135px;
   }
-
-  .state {
-    padding:18px;
-  }
-
 }

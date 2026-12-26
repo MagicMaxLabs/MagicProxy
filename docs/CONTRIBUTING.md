@@ -2,15 +2,26 @@
 
 ## Build from source
 
-Requirements: **Go 1.26.11** (selected by go.mod), **Node.js 22+**, **Python 3.12+**, Windows 10/11.
+Use Windows x64, PowerShell 7, Go 1.26.12, Python 3.12+, Node.js 22+ and Inno Setup 6.
+This repository builds the extension and the Windows host. It uses a prebuilt MagicCore client.
+Download the [MagicCore 0.1.1 Windows client](https://github.com/MagicMaxLabs/MagicCore/releases/download/v0.1.1/MagicCore-0.1.1-windows-amd64-mit.zip).
+Keep MagicCore source archives outside this repository and its release assets.
+The archive digest and client pin are in `dev/scripts/stage_magiccore.py`.
+Run from the root with a fresh output directory.
 
 ```powershell
-.\dev\scripts\build.ps1     # builds app\bin\magicproxy-host.exe; icons are committed assets
-.\app\setup.bat     # registers the native host and fetches the pinned sing-box core
+python -B dev/scripts/release.py --core "$HOME\Downloads\MagicCore-0.1.1-windows-amd64-mit.zip" --compiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" --output dev/builds/release
+$env:MAGICPROXY_TEST_CORE_PATH = (Resolve-Path dev/builds/release/extracted/magicproxy-core.exe).Path
+python -B dev/tests/native_acceptance.py --host dev/builds/release/extracted/magicproxy-host.exe
 ```
 
-Then load `extension\` as an unpacked extension at `brave://extensions`
-(Developer mode → Load unpacked).
+The build extracts the installer payload for testing without registering a browser host.
+The `github/` folder contains the installer, the unpacked extension ZIP with its public key, the portable ZIP and their checksums. Submit the separate
+Chrome Web Store ZIP through the existing store listing. Pushes to `main` and `ci/windows-*` run the full Windows build.
+The workflow downloads the pinned Windows client directly from the MagicCore release.
+Verified Windows files and the Chrome Web Store ZIP are separate Actions artifacts kept for 14 days.
+Extract the store artifact once and upload the enclosed ZIP to the existing listing.
+Draft creation requires an existing v0.4.1 tag and explicit selection. Publication is manual.
 
 The `key` field committed in `extension/manifest.json` is the Chrome Web Store's
 **public** key for this item, so a build from source gets the same extension ID as
@@ -22,35 +33,23 @@ and no extra registration is needed.
 ```powershell
 node dev/tests/static_check.mjs
 node dev/tests/extension.test.mjs
-python dev/tests/policy_check.py
+node dev/tests/native-client.test.mjs
 Push-Location app/src
 go vet ./...
 go test -count=1 ./...
 Pop-Location
 ```
 
-If you touched protocol generation, validate every affected type against the real
-core rather than by eye:
-
-```powershell
-app\bin\sing-box.exe check -c <generated-config.json>
-```
-
-**`check` validates syntax, not meaning.** It has passed configurations that the
-core then refuses to start, and configurations that start but never connect. If
-your change can affect runtime, actually run it:
-
-```powershell
-app\bin\sing-box.exe run -c <generated-config.json>
-```
+Run the full Go tests with the extracted client path set as above. The release
+workflow uses that exact client for the profile and transport tests.
 
 ## House rules
 
 - **Keep the extension unminified and dependency-free.** It ships to the Chrome Web
   Store as authored, and reviewers read it. No bundler, no npm dependencies in the
   extension.
-- **Never widen permissions casually.** The extension requests five permissions and
-  zero host permissions; that is a deliberate and defensible position.
+- **Never widen permissions casually.** The extension requests six required permissions.
+  HTTPS access is optional and requested per host during subscription import.
 - **Fail closed.** If the proxy cannot be guaranteed, the correct behaviour is to
   lose connectivity, never to fall back to a direct connection silently.
 - **Never report success you have not verified.** A green "on" state that is not

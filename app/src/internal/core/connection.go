@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,31 +19,36 @@ import (
 )
 
 const ipCheckURL = "https://api64.ipify.org/"
+const timeZoneCheckURL = "https://ipwho.is/"
 
 type ConnectionCheck struct {
 	IP        string `json:"ip,omitempty"`
 	LatencyMS int64  `json:"latencyMs,omitempty"`
 	Code      string `json:"code,omitempty"`
+	TimeZone  string `json:"timeZone,omitempty"`
 }
 
-type connectionConfig struct {
-	Outbounds json.RawMessage `json:"outbounds"`
-	Endpoints json.RawMessage `json:"endpoints"`
-	Route     struct {
-		Final string          `json:"final"`
-		Rules json.RawMessage `json:"rules"`
-	} `json:"route"`
+// Captured together with the ready core's generation. This does not retain
+// another copy of the user's credentials or depend on a fresh DNS lookup.
+type probeTarget struct {
+	fingerprint [32]byte
+	wireGuard   bool
+	proxyRoute  bool
 }
 
 // CheckConnection reuses a matching live core. Other profiles are tested on a
 // temporary SOCKS port, without applying settings to the browser.
 func (m *Manager) CheckConnection(ctx context.Context, profile config.Profile, activeOnly bool) ConnectionCheck {
-	cfg, err := config.Build(&profile, config.Inbound{Port: 0}, config.Routing{}, "warn")
+	return m.checkConnection(ctx, profile, activeOnly, false)
+}
+
+func (m *Manager) CheckEnvironment(ctx context.Context, profile config.Profile) ConnectionCheck {
+	return m.checkConnection(ctx, profile, true, true)
+}
+
+func (m *Manager) checkConnection(ctx context.Context, profile config.Profile, activeOnly, timeZone bool) ConnectionCheck {
+	fingerprint, err := config.ConnectionFingerprint(&profile)
 	if err != nil {
-		return ConnectionCheck{Code: "invalid_config"}
-	}
-	var requested connectionConfig
-	if json.Unmarshal(cfg, &requested) != nil {
 		return ConnectionCheck{Code: "invalid_config"}
 	}
 
@@ -55,24 +59,23 @@ func (m *Manager) CheckConnection(ctx context.Context, profile config.Profile, a
 		return ConnectionCheck{Code: "probe_busy"}
 	}
 	m.mu.Lock()
-	ready, port, generation := m.ready, m.port, m.generation
-	var live connectionConfig
-	if ready {
-		_ = json.Unmarshal(m.lastConfig, &live)
-	}
+	ready, port, generation, live := m.ready, m.port, m.generation, m.probeTarget
 	m.mu.Unlock()
-	matches := ready && bytes.Equal(live.Outbounds, requested.Outbounds) &&
-		bytes.Equal(live.Endpoints, requested.Endpoints)
-	if matches {
+	if ready && live.fingerprint == fingerprint {
 		m.opMu.Unlock()
-		if live.Route.Final != "proxy" || !bytes.Equal(live.Route.Rules, requested.Route.Rules) {
+		if !live.proxyRoute {
 			return ConnectionCheck{Code: "probe_routing"}
 		}
-		return requestExitIP(ctx, ipCheckURL, &http.Client{
+		client := &http.Client{
 			Transport:     socksTransport(port, m.dialGeneration(generation)),
 			CheckRedirect: rejectRedirect,
 			Timeout:       8 * time.Second,
-		})
+		}
+		result := requestExitIP(ctx, ipCheckURL, client)
+		if timeZone && result.IP != "" {
+			result.TimeZone = requestTimeZone(ctx, timeZoneCheckURL, result.IP, client)
+		}
+		return result
 	}
 	if activeOnly {
 		m.opMu.Unlock()
@@ -80,7 +83,7 @@ func (m *Manager) CheckConnection(ctx context.Context, profile config.Profile, a
 	}
 	if profile.Type == "wireguard" {
 		defer m.opMu.Unlock()
-		if ready && len(live.Endpoints) != 0 {
+		if ready && live.wireGuard {
 			return ConnectionCheck{Code: "probe_wireguard"}
 		}
 	} else {
@@ -114,10 +117,6 @@ func (m *Manager) checkIsolated(ctx context.Context, profile config.Profile) Con
 	if err != nil {
 		return ConnectionCheck{Code: "probe_start"}
 	}
-	cfg, err := config.Build(&profile, config.Inbound{Port: port}, config.Routing{}, "warn")
-	if err != nil {
-		return ConnectionCheck{Code: "invalid_config"}
-	}
 	dir, err := os.MkdirTemp(m.workDir, "connection-")
 	if err != nil {
 		return ConnectionCheck{Code: "probe_start"}
@@ -125,15 +124,41 @@ func (m *Manager) checkIsolated(ctx context.Context, profile config.Profile) Con
 	probe := &Manager{binPath: m.binPath, workDir: dir, expectKill: map[*exec.Cmd]bool{}}
 	defer probe.Cleanup()
 	defer probe.Stop()
-	if ctx.Err() != nil || probe.Start(cfg, port) != nil {
+	if ctx.Err() != nil {
 		return ConnectionCheck{Code: "probe_start"}
 	}
+	cfg, err := buildProfile(profile, port, config.Routing{}, "warn")
+	if err != nil {
+		return ConnectionCheck{Code: ProfileErrorCode(err, "invalid_config")}
+	}
+	// Only an isolated child has a single request. A live core's diagnostics
+	// can belong to any browser tab, so they remain in the process log.
+	timeout := 23 * time.Second // allow the child's 20s TCP dial to report its outcome
+	diagnostic := make(chan string, 1)
+	probe.OnLog = func(_, code string) {
+		select {
+		case diagnostic <- strings.ToLower(code):
+		default:
+		}
+	}
+	if err := probe.startConfig(cfg, port, probeTarget{}, false); err != nil {
+		return ConnectionCheck{Code: ProfileErrorCode(err, "probe_start")}
+	}
 	dialer := net.Dialer{Timeout: time.Second}
-	return requestExitIP(ctx, ipCheckURL, &http.Client{
+	result := requestExitIP(ctx, ipCheckURL, &http.Client{
 		Transport:     socksTransport(port, dialer.DialContext),
 		CheckRedirect: rejectRedirect,
-		Timeout:       8 * time.Second,
+		Timeout:       timeout,
 	})
+	if result.Code == "probe_failed" {
+		// stderr and the SOCKS response arrive independently.
+		select {
+		case result.Code = <-diagnostic:
+		case <-time.After(150 * time.Millisecond):
+		case <-ctx.Done():
+		}
+	}
+	return result
 }
 
 func socksTransport(port int, dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
@@ -143,6 +168,37 @@ func socksTransport(port int, dial func(context.Context, string, string) (net.Co
 
 func rejectRedirect(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
+}
+
+// An unavailable GeoIP service leaves the IP result usable and manual selection
+// available. Both lookups use the same live SOCKS generation.
+func requestTimeZone(ctx context.Context, endpoint, ip string, client *http.Client) string {
+	address := endpoint + url.PathEscape(ip) + "?fields=success,timezone.id"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return ""
+	}
+	response, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return ""
+	}
+	var result struct {
+		Success  bool `json:"success"`
+		TimeZone struct {
+			ID string `json:"id"`
+		} `json:"timezone"`
+	}
+	const maxGeoBody = 4096
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxGeoBody+1))
+	if err != nil || len(body) > maxGeoBody || json.Unmarshal(body, &result) != nil ||
+		!result.Success || len(result.TimeZone.ID) > 96 {
+		return ""
+	}
+	return result.TimeZone.ID
 }
 
 func requestExitIP(ctx context.Context, endpoint string, client *http.Client) ConnectionCheck {

@@ -4,6 +4,8 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--host', required=True)
+parser.add_argument('--browser-clock', action='store_true', help='Test a temporary Chromium via Playwright')
+parser.add_argument('--browser-routes', type=Path, help='Run packaged proxy modules in a clean Chromium with a mock SOCKS server')
 args = parser.parse_args()
 results = []
 def record(name, ok, details=None):
@@ -37,10 +39,15 @@ class Client:
         self.p.stdin.write(struct.pack('<I',len(body))+body); self.p.stdin.flush()
         until = time.monotonic()+timeout
         while time.monotonic() < until:
-            msg = self.q.get(timeout=max(.01,until-time.monotonic()))
+            try:
+                msg = self.q.get(timeout=max(.01,until-time.monotonic()))
+            except queue.Empty:
+                break
+            if 'reader_error' in msg:
+                raise RuntimeError(f"Native response reader failed during {typ}: {msg['reader_error']}")
             if msg.get('event'): self.events.append(msg)
             elif msg.get('id') == rid: return msg
-        raise TimeoutError(typ)
+        raise TimeoutError(f"Native {typ} exceeded {timeout}s (host exit code: {self.p.poll()})")
     def close(self):
         if self.p.poll() is None:
             self.p.stdin.close()
@@ -80,7 +87,13 @@ for listener, observations in ((upstream, seen), (probe_upstream, seen_probes)):
 clients = []
 try:
     c = Client(); clients.append(c)
-    record('version response',c.request('version').get('ok'))
+    version = c.request('version')
+    installed = version.get('result', {}).get('singbox')
+    record('version response',version.get('ok') and installed not in (None, '', 'unknown', 'unavailable'))
+    if c.request('ping')['result']['coreUpdateApproved'] is False:
+        update = c.request('checkUpdate')['result']
+        record('blocked updater reports the full installed core version', update.get('current') == installed
+               and update.get('policyReady') is False and update.get('updateAvailable') is False)
     profile = {'type':'socks','server':'127.0.0.1','port':upstream_port,'socksVersion':'5'}
     record('valid config check',c.request('test',{'profile':profile}).get('ok'))
     work = Path(os.environ['TEMP'])/'magicproxy'/('host-'+str(c.p.pid))
@@ -89,12 +102,27 @@ try:
     start = c.request('start',payload); port = start['result']['port']
     time.sleep(.25)
     record('core listening',c.request('status')['result']['running'])
+    if args.browser_routes:
+        from browser_routes import check_routes
+        check_routes(args.browser_routes, upstream_port, seen, record)
+    if args.browser_clock:
+        from browser_clock import check_clock
+        check_clock(c, {**payload, 'inbound': {**payload['inbound'], 'port': port}}, record)
+    invalid_listen = c.request('start', {**payload, 'inbound': {'listen': '192.0.2.10', 'port': 0}})
+    unchanged = c.request('status')['result']
+    record('non-loopback configuration is rejected before restarting the running core',
+           not invalid_listen.get('ok') and unchanged['running'] and unchanged['port'] == port)
     curl = subprocess.run(['curl.exe','--noproxy','','--socks5-hostname',f'127.0.0.1:{port}',
                            '--max-time','5','-sS','http://198.51.100.10/'],capture_output=True,text=True,timeout=8)
     record('HTTP body traverses controlled upstream',curl.returncode == 0 and curl.stdout=='audit-tunnel',{'upstream_requests':seen})
     payload['inbound']['port'] = port
+    from magiccore import check_magiccore, next_sample
+    initial_session = check_magiccore(c, version['result'], payload, seen, work, record)
     again = c.request('start',payload)
     record('restart keeps port',again.get('result',{}).get('port')==port)
+    counters = next_sample(c)
+    record('restart creates a fresh empty session', counters.get('session') not in (None, initial_session)
+           and counters.get('uploadBytes') == counters.get('downloadBytes') == 0)
     seen_before = len(seen)
     result = c.request('checkConnection', {'profile': profile, 'activeOnly': True}, timeout=15)
     record('active connection check traverses existing tunnel and rejects non-TLS response',

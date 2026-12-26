@@ -15,14 +15,19 @@ if (query.has("batch")) {
 }
 const storedTheme = localStorage.getItem("magicproxy-ui-fixture-theme");
 const data = {
+  defaultAdapter: query.get("adapter"),
+  autoConnectionCheck: query.has("checksOff") ? false : undefined,
   profiles, activeProfileId: profiles[0]?.id || null,
   desired: { on, profileId: profiles[0]?.id || null },
   routing: { mode: "all", directDomains: [], proxyDomains: [] },
-  appearanceTheme: query.get("theme") || storedTheme || "system",
+  appearanceTheme: query.get("theme") || storedTheme || undefined,
 };
 const listeners = [];
 const calls = [];
 const checkResults = new Map();
+let geoClockId;
+let reading;
+let interrupted = query.has("clockTimeout");
 
 window.addEventListener("load", async () => {
   await document.fonts.ready;
@@ -48,6 +53,9 @@ function getMessage(key, substitutions = []) {
 }
 
 window.chrome = {
+  privacy: { network: { webRTCIPHandlingPolicy: { get: async () => ({
+    value: on ? "disable_non_proxied_udp" : "default", levelOfControl: "controlled_by_this_extension",
+  }) } } },
   i18n: { getMessage, getUILanguage: () => language },
   storage: {
     onChanged: { addListener: (listener) => listeners.push(listener) },
@@ -68,20 +76,58 @@ window.chrome = {
     },
   },
   runtime: {
+    getManifest: () => ({ version: "0.4.1" }),
     getURL: path => "/" + path,
     openOptionsPage() { location.href = "/src/options/options.html"; },
     sendMessage(request, callback) {
       record(request.cmd);
       let response;
       switch (request.cmd) {
+        case "browserClockStatus":
+          response = { ok: true, data: { connected: on, geoClockId, reading } };
+          if (interrupted) {
+            response.data.failure = chrome.i18n.getMessage("environmentTrialTimeout");
+            response.data.retryZone = "Asia/Tokyo";
+          }
+          break;
+        case "browserClockDismiss":
+          interrupted = false;
+          response = { ok: true };
+          break;
+        case "browserClockRetry":
+          interrupted = false;
+          reading = { zone: "Asia/Tokyo", offsetMinutes: 540, profile: true };
+          response = { ok: true, data: reading };
+          break;
+        case "checkActiveEnvironment":
+          geoClockId = on ? crypto.randomUUID() : undefined;
+          response = { ok: true, data: on ? {
+            ip: query.has("ipv6") ? "2001:db8::1" : "203.0.113.10", profileName: "Local QA",
+            latencyMs: 42, timeZone: query.has("geoFail") ? undefined : "Asia/Tokyo", geoClockId,
+          } : { code: "probe_environment_inactive" } };
+          break;
+        case "browserClockStart":
+          reading = { zone: request.zone, offsetMinutes: 540, profile: request.profile };
+          response = { ok: true, data: reading };
+          break;
+        case "browserClockStop":
+          reading = undefined;
+          response = { ok: true };
+          break;
         case "hostVersion":
           response = unavailable ? { ok: false, error: "Specified native messaging host not found." }
             : { ok: true, data: query.has("store")
               ? { host: "0.3.0", singbox: "1.14.2-magicproxy.3" }
-              : { host: "0.2.1", singbox: "1.13.16" } };
+              : { host: "0.4.1", engine: "MagicCore", singbox: "0.1.1" } };
           break;
         case "networkAdapters":
-          response = { ok: true, data: { names: ["Ethernet", "Wi-Fi"] } };
+          response = { ok: true, data: query.has("wifiOnly")
+            ? { names: ["Wi-Fi"], ethernet: "" }
+            : { names: ["Ethernet", "Wi-Fi"], ethernet: "Ethernet" } };
+          break;
+        case "profileMutation":
+          if (request.operation === "defaultAdapter") data.defaultAdapter = request.payload;
+          response = { ok: request.operation === "defaultAdapter" };
           break;
         case "state":
           if (query.has("loseAfter") && calls.filter(cmd => cmd === "state").length >= Number(query.get("loseAfter"))) unavailable = true;
@@ -89,7 +135,13 @@ window.chrome = {
             on, running: on && !unavailable && !updating && scenario !== "retry",
             healing: on && unavailable, port: 10824, uptimeSec: 2538,
             updating, webrtcGuarded: on,
+            traffic: on && query.has("meter") ? {
+              session: "preview", elapsedMs: Math.round(performance.now()),
+              downloadBytes: 240000000 + Math.round(performance.now() * 3500),
+              uploadBytes: 16000000 + Math.round(performance.now() * 384),
+            } : null,
             connectionCheck: on && query.has("checked") ? { ip: "203.0.113.10", latencyMs: 120, checkedAt: Date.now() } : null,
+            clockFailure: interrupted ? chrome.i18n.getMessage("environmentTrialTimeout") : undefined,
             retryRequired: on && scenario === "retry",
             lastError: on && unavailable ? "Native host has exited" : null,
           } };
@@ -101,6 +153,7 @@ window.chrome = {
         case "connectionChecks":
           response = { ok: true, data: [...checkResults].map(([id, result]) => ({ id, result })) };
           break;
+        case "checkActiveNow":
         case "checkConnection": {
           const result = request.profileId === "test-offline"
             ? { code: "probe_failed", checkedAt: Date.now() }
@@ -122,8 +175,9 @@ window.chrome = {
         }
         default: response = { ok: false, error: "Unsupported fixture command" };
       }
+      if (!callback) return Promise.resolve(response);
       setTimeout(() => callback(response), Number(query.get("delay")) || 20);
     },
   },
-  tabs: { create({ url }) { location.href = url; } },
+  tabs: { async query() { return [{ id: 1, url: "https://shop.example.org/" }]; }, create({ url }) { location.href = url; } },
 };
