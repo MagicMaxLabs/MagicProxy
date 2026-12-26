@@ -27,7 +27,7 @@
     "message": "MagicProxy — прокси одного профиля браузера"
   },
   "extDescription": {
-    "message": "Прокси для одного профиля браузера через твой сервер. Требуется фоновый компонент MagicProxy для Windows."
+    "message": "Прокси для одного профиля браузера через ваш сервер. Требуется фоновый компонент MagicProxy для Windows."
   },
   "titleOn": {
     "message": "MagicProxy — включено"
