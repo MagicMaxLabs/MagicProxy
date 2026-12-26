@@ -37,7 +37,10 @@ def check_magiccore(client, version, payload, seen, work, record):
     if client.request("ping")["result"].get("coreUpdateApproved") is not False:
         raise ValueError("Unexpected update policy")
     record("updater cannot install a legacy engine", not client.request("updateCore")["ok"])
-    detected = client.request("networkAdapters")["result"]
+    reply = client.request("networkAdapters", timeout=15)
+    if not reply.get("ok"):
+        raise RuntimeError(f"Network adapter query failed: {reply.get('error', 'unknown error')}")
+    detected = reply["result"]
     adapters = detected["names"]
     record("physical adapter selection available", isinstance(adapters, list))
     record("Ethernet hint matches an active interface or is empty",

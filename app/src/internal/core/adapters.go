@@ -26,12 +26,14 @@ func NetworkAdapters(ctx context.Context) (AdapterList, error) {
 	if systemRoot == "" {
 		return result, errors.New("Windows system directory is unavailable")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// Loading the Windows networking module can take several seconds on a cold machine.
+	// Keep the timeout below the extension’s 15-second Native Messaging deadline.
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	powershell := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	const script = `$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$adapters = @(Get-NetAdapter -Physical | Where-Object Status -eq Up | Sort-Object ifIndex)
+$adapters = @(Get-NetAdapter | Where-Object { $_.HardwareInterface -and $_.Status -eq "Up" } | Sort-Object ifIndex)
 $wired = @($adapters | Where-Object InterfaceType -eq 6)
 if ($wired.Count -gt 1) {
   $routes = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
