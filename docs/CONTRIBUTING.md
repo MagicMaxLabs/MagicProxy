@@ -21,7 +21,8 @@ Chrome Web Store ZIP through the existing store listing. Pushes to `main` and `c
 The workflow downloads the pinned Windows client directly from the MagicCore release.
 Verified Windows files and the Chrome Web Store ZIP are separate Actions artifacts kept for 14 days.
 Extract the store artifact once and upload the enclosed ZIP to the existing listing.
-Draft creation requires an existing v0.4.1 tag and explicit selection. Publication is manual.
+Pushing the exact tag `v0.4.1` publishes its release after verification. A branch push only builds and tests.
+A manual run on the tag can create a draft if explicitly requested. It cannot replace an existing release.
 
 The `key` field committed in `extension/manifest.json` is the Chrome Web Store's
 **public** key for this item, so a build from source gets the same extension ID as

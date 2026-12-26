@@ -2,6 +2,7 @@ name: Verify Windows release
 on:
   push:
     branches: [main, 'ci/windows-*']
+    tags: ['v0.4.1']
   workflow_dispatch:
     inputs:
       create_draft:
@@ -75,9 +76,9 @@ jobs:
           retention-days: 14
           path: dev/builds/release/MagicProxy-Chrome-Web-Store-0.4.1.zip
 
-  draft:
+  release:
     needs: verify
-    if: github.event_name == 'workflow_dispatch' && inputs.create_draft && github.ref == 'refs/tags/v0.4.1'
+    if: github.ref == 'refs/tags/v0.4.1' && (github.event_name == 'push' || inputs.create_draft)
     runs-on: windows-latest
     permissions:
       contents: write
@@ -91,7 +92,7 @@ jobs:
         with:
           name: MagicProxy-Windows-0.4.1
           path: dev/builds/release/github
-      - name: Attest the draft files
+      - name: Attest the release files
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
@@ -99,7 +100,7 @@ jobs:
             dev/builds/release/github/MagicProxy-Setup-0.4.1.exe
             dev/builds/release/github/MagicProxy-Extension-0.4.1.zip
             dev/builds/release/github/MagicProxy-windows-amd64-0.4.1.zip
-      - name: Create a new draft only
+      - name: Publish the pushed release tag or create a manual draft
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -114,4 +115,6 @@ jobs:
           foreach ($file in $files) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing release file: $file" }
           }
-          gh release create v0.4.1 --verify-tag --draft --title "MagicProxy 0.4.1" --notes-file .github/release-body.md @files
+          $options = @('--verify-tag', '--title', 'MagicProxy 0.4.1', '--notes-file', '.github/release-body.md')
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $options += '--draft' }
+          gh release create v0.4.1 @options @files
